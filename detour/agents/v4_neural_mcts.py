@@ -132,7 +132,13 @@ class NeuralMCTSAgent(Agent):
             self.is_trained = meta.is_trained
         else:
             cfg = NetworkConfig.from_preset(architecture_preset, board_size=board_size)
-            self.model = DetourResNet(cfg).to(self.device).eval()
+            if seed is None:
+                self.model = DetourResNet(cfg).to(self.device).eval()
+            else:
+                # Initialize reproducibly without mutating the caller's Torch RNG.
+                with torch.random.fork_rng(devices=[]):
+                    torch.random.default_generator.manual_seed(seed)
+                    self.model = DetourResNet(cfg).to(self.device).eval()
             self.is_trained = False
 
         self.c_puct = c_puct

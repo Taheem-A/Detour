@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import numpy as np
 
 from detour.engine import ALL_SYMMETRIES
@@ -90,11 +91,14 @@ class ReplayBuffer:
 
         return planes_b, policies_b, masks_b, values_b
 
-    def save(self, path: str | Path) -> Path:
+    def save(self, path: str | Path, *, generation: str = "") -> Path:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(target.suffix + ".tmp.npz")
         np.savez_compressed(
-            target,
+            temporary,
+            generation=np.str_(generation),
+            rng_state=np.str_(json.dumps(self._rng.bit_generator.state)),
             board_size=np.int32(self.board_size),
             capacity=np.int32(self.capacity),
             cursor=np.int32(self._cursor),
@@ -104,23 +108,43 @@ class ReplayBuffer:
             masks=self._masks[: self._size],
             values=self._values[: self._size],
         )
+        temporary.replace(target)
         return target
 
     @classmethod
     def load(
-        cls, path: str | Path, *, capacity: int | None = None, seed: int = 42
+        cls, path: str | Path, *, capacity: int | None = None,
+        seed: int = 42, expected_generation: str | None = None,
     ) -> ReplayBuffer:
-        data = np.load(Path(path))
-        board_size = int(data["board_size"])
-        stored_cap = int(data["capacity"])
-        cap = capacity if capacity is not None else stored_cap
-        buf = cls(capacity=cap, board_size=board_size, seed=seed)
-        size = int(data["size"])
-        planes = data["planes"]
-        policies = data["policies"]
-        masks = data["masks"]
-        values = data["values"]
-        start = max(0, size - cap)
-        for i in range(start, size):
-            buf.add(planes[i], policies[i], masks[i], float(values[i]))
+        with np.load(Path(path), allow_pickle=False) as data:
+            if expected_generation is not None and (
+                "generation" not in data or str(data["generation"]) != expected_generation
+            ):
+                raise ValueError("Replay buffer generation does not match checkpoint.")
+            board_size = int(data["board_size"])
+            stored_cap = int(data["capacity"])
+            cap = capacity if capacity is not None else stored_cap
+            buf = cls(capacity=cap, board_size=board_size, seed=seed)
+            size, cursor = int(data["size"]), int(data["cursor"])
+            if not (0 <= size <= stored_cap and 0 <= cursor < stored_cap):
+                raise ValueError("Invalid replay buffer ring metadata.")
+            planes, policies = data["planes"], data["policies"]
+            masks, values = data["masks"], data["values"]
+            if any(len(array) != size for array in (planes, policies, masks, values)):
+                raise ValueError("Replay buffer metadata and array sizes differ.")
+            if cap == stored_cap:
+                # Preserve physical order as well as cursor for reproducible sampling.
+                buf._planes[:size] = planes
+                buf._policies[:size] = policies
+                buf._masks[:size] = masks
+                buf._values[:size] = values
+                buf._size, buf._cursor = size, cursor
+            else:
+                # A full ring's oldest item is at its cursor, not at index zero.
+                oldest = cursor if size == stored_cap else 0
+                for offset in range(max(0, size - cap), size):
+                    i = (oldest + offset) % stored_cap
+                    buf.add(planes[i], policies[i], masks[i], float(values[i]))
+            if "rng_state" in data:
+                buf._rng.bit_generator.state = json.loads(str(data["rng_state"]))
         return buf

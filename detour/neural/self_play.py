@@ -361,6 +361,7 @@ def generate_self_play_games_mp(
     dirichlet_epsilon: float = 0.25,
     temp_threshold_ply: int = 14,
     seed: int = 42,
+    cancel_token: CancelToken | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Windows spawn-safe multi-worker CPU self-play generator."""
     t0 = time.perf_counter()
@@ -390,7 +391,20 @@ def generate_self_play_games_mp(
 
     ctx = mp.get_context("spawn")
     with ctx.Pool(processes=workers) as pool:
-        outputs = pool.map(_cpu_self_play_worker, payloads)
+        pending = pool.map_async(_cpu_self_play_worker, payloads)
+        while True:
+            if cancel_token is not None and cancel_token.is_cancelled:
+                pool.terminate()
+                return [], SelfPlayBatchStats(
+                    games_completed=0, total_samples=0, p0_wins=0, p1_wins=0,
+                    draws=0, avg_plies=0.0, elapsed_s=time.perf_counter() - t0,
+                    cancelled=True,
+                )
+            try:
+                outputs = pending.get(timeout=0.1)
+                break
+            except mp.TimeoutError:
+                continue
 
     all_samples: list[tuple[np.ndarray, np.ndarray, np.ndarray, float]] = []
     games_done = 0
