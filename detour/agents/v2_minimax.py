@@ -36,7 +36,8 @@ class _TTEntry:
     score: float
     flag: int
     best_action_idx: int | None
-    is_proven: bool
+    proof_lower: int
+    proof_upper: int
 
 
 class MinimaxAgent(Agent):
@@ -81,6 +82,7 @@ class MinimaxAgent(Agent):
     def _tt_key(state: GameState) -> tuple[object, ...]:
         """Collision-free horizon-aware transposition table key."""
         return (
+            state.config,
             state.zobrist_full_hash,
             state.positions,
             state.walls_remaining,
@@ -263,7 +265,7 @@ class MinimaxAgent(Agent):
                 raise _SearchAborted()
             if max_nodes is not None and nodes >= max_nodes:
                 raise _SearchAborted()
-            if deadline is not None and (nodes & 63) == 0:
+            if deadline is not None:
                 if time.perf_counter() >= deadline:
                     raise _SearchAborted()
 
@@ -273,20 +275,20 @@ class MinimaxAgent(Agent):
             alpha: float,
             beta: float,
             ply: int,
-        ) -> tuple[float, bool]:
+        ) -> tuple[float, int, int]:
             nonlocal nodes
-            nodes += 1
             check_limits()
+            nodes += 1
 
             if cur_state.is_terminal:
                 if cur_state.outcome is Outcome.DRAW:
-                    return 0.0, True
+                    return 0.0, 0, 0
                 if cur_state.winner == cur_state.current_player:
-                    return _MATE_SCORE - ply, True
-                return -(_MATE_SCORE - ply), True
+                    return _MATE_SCORE - ply, 1, 1
+                return -(_MATE_SCORE - ply), -1, -1
 
             if depth <= 0:
-                return self.evaluator.evaluate_fast(cur_state, cur_state.current_player), False
+                return self.evaluator.evaluate_fast(cur_state, cur_state.current_player), -1, 1
 
             tt_key = self._tt_key(cur_state)
             tt_best_idx: int | None = None
@@ -294,10 +296,10 @@ class MinimaxAgent(Agent):
                 entry = self._tt.get(tt_key)
                 if entry is not None:
                     tt_best_idx = entry.best_action_idx
-                    if entry.is_proven or entry.depth >= depth:
+                    if entry.depth >= depth:
                         tt_val = self._from_tt_score(entry.score, ply)
                         if entry.flag == _TT_EXACT:
-                            return tt_val, entry.is_proven
+                            return tt_val, entry.proof_lower, entry.proof_upper
                         if self.use_alpha_beta:
                             if entry.flag == _TT_LOWER:
                                 if tt_val > alpha:
@@ -306,7 +308,7 @@ class MinimaxAgent(Agent):
                                 if tt_val < beta:
                                     beta = tt_val
                             if alpha >= beta:
-                                return tt_val, entry.is_proven
+                                return tt_val, entry.proof_lower, entry.proof_upper
 
             alpha_orig = alpha
             ordered = self._order_action_indices(
@@ -315,22 +317,21 @@ class MinimaxAgent(Agent):
 
             best_val = -_INF
             best_idx: int | None = ordered[0]
-            best_child_proven = False
-            all_children_proven = True
+            proof_lower = -1
+            proof_upper = -1
             cutoff_happened = False
 
             for idx in ordered:
                 nxt = cur_state.apply_action_index(idx, validate=False)
-                child_val, child_proven = negamax(nxt, depth - 1, -beta, -alpha, ply + 1)
+                child_val, child_lower, child_upper = negamax(nxt, depth - 1, -beta, -alpha, ply + 1)
                 val = -child_val
 
-                if not child_proven:
-                    all_children_proven = False
+                proof_lower = max(proof_lower, -child_upper)
+                proof_upper = max(proof_upper, -child_lower)
 
                 if val > best_val:
                     best_val = val
                     best_idx = idx
-                    best_child_proven = child_proven
 
                 if self.use_alpha_beta:
                     if val > alpha:
@@ -341,16 +342,11 @@ class MinimaxAgent(Agent):
                             self._record_killer(ply, idx)
                         break
 
-            # Determine mathematically sound proof status for this node:
-            # - A proven winning child always proves a win for this node.
-            # - An alpha-beta cutoff triggered by a proven child proves the bound >= beta.
-            # - Without a cutoff, the node is proven iff every child was proven.
-            if best_child_proven and (best_val >= _MATE_THRESHOLD or cutoff_happened):
-                node_proven = True
-            elif not cutoff_happened and all_children_proven:
-                node_proven = True
-            else:
-                node_proven = False
+            # Mathematical WDL bounds are independent of the depth-limited score.
+            # Negating a child's interval reverses its endpoints. Unsearched moves
+            # can still win, so a cutoff cannot establish an upper WDL bound.
+            if cutoff_happened:
+                proof_upper = 1
 
             if self.use_transposition_table and len(self._tt) < self.max_tt_size:
                 if best_val <= alpha_orig:
@@ -364,16 +360,18 @@ class MinimaxAgent(Agent):
                     score=self._to_tt_score(best_val, ply),
                     flag=flag,
                     best_action_idx=best_idx,
-                    is_proven=node_proven,
+                    proof_lower=proof_lower,
+                    proof_upper=proof_upper,
                 )
 
-            return best_val, node_proven
+            return best_val, proof_lower, proof_upper
 
         # Iterative deepening loop
         codec = state.codec
         best_action_idx = legal_indices[0]
         best_score = 0.0
         best_proven = False
+        proven_value: int | None = None
         completed_depth = 0
         root_candidates: list[CandidateEvaluation] = []
 
@@ -391,49 +389,54 @@ class MinimaxAgent(Agent):
 
                 iter_best_val = -_INF
                 iter_best_idx = ordered_root[0]
-                iter_best_proven = False
-                iter_all_proven = True
+                iter_lower = -1
+                iter_upper = -1
                 alpha = -_INF
                 beta = _INF
-                iter_scores: list[tuple[float, int, bool]] = []
+                iter_scores: list[tuple[float, int, int, int]] = []
 
                 for idx in ordered_root:
                     nxt = state.apply_action_index(idx, validate=False)
                     # Search root children with full or narrow window
-                    child_val, child_proven = negamax(
+                    child_val, child_lower, child_upper = negamax(
                         nxt, current_depth - 1, -beta, -alpha, 1
                     )
                     val = -child_val
-                    iter_scores.append((val, idx, child_proven))
-
-                    if not child_proven:
-                        iter_all_proven = False
+                    lo, hi = -child_upper, -child_lower
+                    iter_scores.append((val, idx, lo, hi))
+                    iter_lower = max(iter_lower, lo)
+                    iter_upper = max(iter_upper, hi)
                     if val > iter_best_val:
                         iter_best_val = val
                         iter_best_idx = idx
-                        iter_best_proven = child_proven
                     if self.use_alpha_beta and val > alpha:
                         alpha = val
                     # Short-circuit immediately if we proved a forced winning move!
-                    if iter_best_proven and iter_best_val >= _MATE_THRESHOLD:
+                    if iter_lower == 1:
+                        iter_upper = 1
                         break
 
                 # Iteration completed cleanly — commit results
+                best_proven = iter_lower == iter_upper
+                if best_proven:
+                    # Select a witness whose lower bound establishes the proven value.
+                    iter_best_val, iter_best_idx, _, _ = max(
+                        (item for item in iter_scores if item[2] == iter_lower),
+                        key=lambda item: item[0],
+                    )
                 best_action_idx = iter_best_idx
                 best_score = iter_best_val
-                best_proven = (
-                    (iter_best_proven and iter_best_val >= _MATE_THRESHOLD)
-                    or iter_all_proven
-                )
+                proven_value = iter_lower if best_proven else None
                 completed_depth = current_depth
 
                 if self.use_transposition_table and len(self._tt) < self.max_tt_size:
                     self._tt[self._tt_key(state)] = _TTEntry(
                         depth=current_depth,
                         score=best_score,
-                        flag=_TT_EXACT,
+                        flag=_TT_LOWER if len(iter_scores) < len(ordered_root) else _TT_EXACT,
                         best_action_idx=best_action_idx,
-                        is_proven=best_proven,
+                        proof_lower=iter_lower,
+                        proof_upper=iter_upper,
                     )
 
                 iter_scores.sort(key=lambda item: item[0], reverse=True)
@@ -441,14 +444,13 @@ class MinimaxAgent(Agent):
                     CandidateEvaluation(
                         action=codec.decode(idx),
                         score=sc,
-                        value=(
-                            1.0
-                            if prov and sc >= _MATE_THRESHOLD
-                            else (-1.0 if prov and sc <= -_MATE_THRESHOLD else (0.0 if prov else self.evaluator.score_to_value(sc)))
+                        value=float(lo) if lo == hi else self.evaluator.score_to_value(sc),
+                        proof_status=(
+                            self._proof_from_score(lo * _MATE_SCORE, True)
+                            if lo == hi else ProofStatus.SEARCH_SUPPORTED
                         ),
-                        proof_status=self._proof_from_score(sc, prov),
                     )
-                    for sc, idx, prov in iter_scores[:12]
+                    for sc, idx, lo, hi in iter_scores[:12]
                 ]
 
                 # No need to deepen further once outcome is mathematically proven!
@@ -459,7 +461,9 @@ class MinimaxAgent(Agent):
                 break
 
         best_action = codec.decode(best_action_idx)
-        proof_status = self._proof_from_score(best_score, best_proven)
+        proof_status = self._proof_from_score(
+            proven_value * _MATE_SCORE if proven_value is not None else best_score, best_proven
+        )
         if proof_status is ProofStatus.PROVEN_WIN:
             value_est = 1.0
         elif proof_status is ProofStatus.PROVEN_LOSS:

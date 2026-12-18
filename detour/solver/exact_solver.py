@@ -139,6 +139,10 @@ class ExactSolver:
             key, sym = canonical_board_key(state, include_horizon=True)
             return key, int(sym)
         key = (
+            state.board_size,
+            state.config.walls_per_player,
+            state.config.max_plies,
+            state.config.starting_player,
             state.positions[0][0],
             state.positions[0][1],
             state.positions[1][0],
@@ -252,6 +256,9 @@ class ExactSolver:
 
         from detour.engine import Symmetry
 
+        if compute_dtw and state.remaining_plies >= _DTW_BASE:
+            raise ValueError(f"DTW requires fewer than {_DTW_BASE} remaining plies.")
+
         memo = self._memo_dtw if compute_dtw else self._memo_ternary
         deadline = (t0 + time_limit_s) if time_limit_s is not None else None
         nodes = 0
@@ -265,7 +272,7 @@ class ExactSolver:
                 raise _BudgetExceeded()
             if max_nodes is not None and nodes >= max_nodes:
                 raise _BudgetExceeded()
-            if deadline is not None and (nodes & 127) == 0:
+            if deadline is not None:
                 if time.perf_counter() >= deadline:
                     raise _BudgetExceeded()
 
@@ -281,8 +288,8 @@ class ExactSolver:
 
         def search_ternary(cur: GameState, alpha: int, beta: int) -> tuple[int, int | None]:
             nonlocal nodes, cache_hits
-            nodes += 1
             check_budget()
+            nodes += 1
 
             if cur.is_terminal:
                 if cur.outcome is Outcome.DRAW:
@@ -331,25 +338,33 @@ class ExactSolver:
                 if alpha >= beta:
                     break
 
-            if len(memo) < self.max_memo_entries:
+            if key in memo or len(memo) < self.max_memo_entries:
                 prev = memo.get(key)
                 lo = prev.lower if prev is not None else -1
                 hi = prev.upper if prev is not None else 1
                 if best_val <= alpha_orig:
                     hi = min(hi, best_val)
+                    if prev is not None and prev.lower > -1:
+                        best_idx_to_store = prev.best_action_idx
+                    else:
+                        best_idx_to_store = best_idx
                 elif best_val >= beta:
                     lo = max(lo, best_val)
+                    best_idx_to_store = prev.best_action_idx if prev is not None and prev.lower > best_val else best_idx
                 else:
                     lo = best_val
                     hi = best_val
-                memo[key] = _MemoEntry(lower=lo, upper=hi, best_action_idx=best_idx)
+                    best_idx_to_store = best_idx
+                memo[key] = _MemoEntry(lower=lo, upper=hi, best_action_idx=best_idx_to_store)
+                if lo == hi:
+                    best_idx = best_idx_to_store
 
             return best_val, unmap_idx(canonical_cur, cur, best_idx, sym)
 
         def search_dtw(cur: GameState, alpha: int, beta: int) -> tuple[int, int | None]:
             nonlocal nodes, cache_hits
-            nodes += 1
             check_budget()
+            nodes += 1
 
             if cur.is_terminal:
                 if cur.outcome is Outcome.DRAW:
@@ -389,8 +404,8 @@ class ExactSolver:
             for idx in ordered:
                 nxt = canonical_cur.apply_action_index(idx, validate=False)
                 # Widen child bounds by 1 for exact sound inversion of _parent_from_child_dtw
-                c_alpha = max(-_DTW_BASE, -beta - 1)
-                c_beta = min(_DTW_BASE, -alpha + 1)
+                c_alpha = -beta - 1
+                c_beta = -alpha + 1
                 child_val, _ = search_dtw(nxt, c_alpha, c_beta)
                 val = _parent_from_child_dtw(child_val)
                 if val > best_val:
@@ -401,26 +416,31 @@ class ExactSolver:
                 if alpha >= beta:
                     break
 
-            if len(memo) < self.max_memo_entries:
+            if key in memo or len(memo) < self.max_memo_entries:
                 prev = memo.get(key)
                 lo = prev.lower if prev is not None else -_DTW_BASE
                 hi = prev.upper if prev is not None else _DTW_BASE
                 if best_val <= alpha_orig:
                     hi = min(hi, best_val)
+                    best_idx_to_store = prev.best_action_idx if prev is not None and prev.lower > -_DTW_BASE else best_idx
                 elif best_val >= beta:
                     lo = max(lo, best_val)
+                    best_idx_to_store = prev.best_action_idx if prev is not None and prev.lower > best_val else best_idx
                 else:
                     lo = best_val
                     hi = best_val
-                memo[key] = _MemoEntry(lower=lo, upper=hi, best_action_idx=best_idx)
+                    best_idx_to_store = best_idx
+                memo[key] = _MemoEntry(lower=lo, upper=hi, best_action_idx=best_idx_to_store)
+                if lo == hi:
+                    best_idx = best_idx_to_store
 
             return best_val, unmap_idx(canonical_cur, cur, best_idx, sym)
 
         try:
             if compute_dtw:
-                score, best_idx = search_dtw(state, -_DTW_BASE, _DTW_BASE)
+                score, best_idx = search_dtw(state, -_DTW_BASE - 1, _DTW_BASE + 1)
             else:
-                score, best_idx = search_ternary(state, -1, 1)
+                score, best_idx = search_ternary(state, -2, 2)
 
             if score > 0:
                 exact_outcome = ExactOutcome.EXACT_WIN
@@ -442,10 +462,10 @@ class ExactSolver:
                 for idx in state.legal_action_indices():
                     nxt = state.apply_action_index(idx, validate=False)
                     if compute_dtw:
-                        cv, _ = search_dtw(nxt, -_DTW_BASE, _DTW_BASE)
+                        cv, _ = search_dtw(nxt, -_DTW_BASE - 1, _DTW_BASE + 1)
                         v = _parent_from_child_dtw(cv)
                     else:
-                        cv, _ = search_ternary(nxt, -1, 1)
+                        cv, _ = search_ternary(nxt, -2, 2)
                         v = -cv
                     if v == score:
                         all_opt.append(state.codec.decode(idx))
@@ -466,7 +486,7 @@ class ExactSolver:
                         break
                     seen_pv.add(k_pv)
                     ent = memo.get(k_pv)
-                    if ent is None or ent.best_action_idx is None:
+                    if ent is None or ent.lower != ent.upper or ent.best_action_idx is None:
                         break
                     sym_pv = Symmetry(s_id)
                     c_pv = (
