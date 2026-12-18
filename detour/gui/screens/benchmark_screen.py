@@ -73,7 +73,7 @@ class BenchmarkScreen(Screen):
         )
         self.sel_budget = CycleSelector(
             pygame.Rect(0, 0, 120, 44),
-            "Equal Budget",
+            "Shared Ceilings",
             [
                 ("fast", "Fast"),
                 ("standard", "Standard"),
@@ -86,6 +86,9 @@ class BenchmarkScreen(Screen):
             "Checkpoint (for V4 / V5)",
             [("", "None (Untrained / Fallback)")],
             selected_index=0,
+        )
+        self.sel_compare = CycleSelector(
+            pygame.Rect(0, 0, 250, 44), "Compare V4 Checkpoint B", [("", "Disabled")],
         )
         self.sel_saved = CycleSelector(
             pygame.Rect(0, 0, 250, 44),
@@ -111,6 +114,7 @@ class BenchmarkScreen(Screen):
                 (str(p), f"{p.parent.name}/{p.name} ({meta.game_config.board_size}x{meta.game_config.board_size})")
             )
         self.sel_ckpt.set_options(ckpt_opts, keep_value=True)
+        self.sel_compare.set_options([("", "Disabled")] + ckpt_opts[1:], keep_value=True)
 
         rep_opts = [("", "None")]
         for p in list_saved_benchmarks(self.app.paths.exports_dir):
@@ -124,7 +128,8 @@ class BenchmarkScreen(Screen):
         if self.job.is_running:
             return
         selected = [aid for aid, tog in self.agent_toggles if tog.value]
-        if len(selected) < 2:
+        alternate_checkpoint = self.sel_compare.value or None
+        if len(selected) + bool(alternate_checkpoint) < 2:
             self.status_text = "Select at least 2 agents to run a tournament."
             return
 
@@ -133,7 +138,6 @@ class BenchmarkScreen(Screen):
         games_per_pair = int(self.sel_games.value)
         budget = DIFFICULTY_BUDGETS[self.sel_budget.value]
         ckpt = self.sel_ckpt.value or None
-        db_path = self.app.paths.solved_db_dir / "solved_positions.sqlite"
         device = self.app.settings.preferred_device
         gcfg = GameConfig(
             board_size=board_size,
@@ -145,19 +149,31 @@ class BenchmarkScreen(Screen):
         entries = [
             AgentEntry(
                 name=spec_map[aid],
+                metadata={"agent_id": aid, "checkpoint": ckpt if aid in ("v4_neural_mcts", "v5_hybrid") else None, "device": device},
                 factory=(
                     lambda seed, _aid=aid: create_agent(
                         _aid,
                         board_size=board_size,
                         seed=seed,
                         checkpoint_path=ckpt,
-                        solved_db_path=db_path,
+                        solved_db_path=None,
                         device=device,
                     )
                 ),
             )
             for aid in selected
         ]
+
+        if alternate_checkpoint:
+            if alternate_checkpoint == ckpt and "v4_neural_mcts" in selected:
+                self.status_text = "Choose a different checkpoint for V4-B."
+                return
+            entries.append(AgentEntry(
+                name="V4-B - " + Path(alternate_checkpoint).name,
+                factory=lambda seed: create_agent("v4_neural_mcts", board_size=board_size,
+                                                 seed=seed, checkpoint_path=alternate_checkpoint, device=device),
+                metadata={"agent_id": "v4_neural_mcts", "checkpoint": alternate_checkpoint, "device": device},
+            ))
 
         self.progress_tuple = (0, (len(entries) * (len(entries) - 1) // 2) * games_per_pair)
         self.status_text = f"Running {self.progress_tuple[1]}-game tournament..."
@@ -221,6 +237,8 @@ class BenchmarkScreen(Screen):
         self.sel_budget.rect = pygame.Rect(lx + half_w + 8, ly, half_w, 44)
         ly += 52
         self.sel_ckpt.rect = pygame.Rect(lx, ly, lw, 44)
+        ly += 52
+        self.sel_compare.rect = pygame.Rect(lx, ly, lw, 44)
         ly += 54
 
         self.btn_run.rect = pygame.Rect(lx, ly, half_w, 34)
@@ -248,7 +266,7 @@ class BenchmarkScreen(Screen):
         for _, tog in self.agent_toggles:
             tog.enabled = not running
             tog.handle_event(event)
-        for sel in (self.sel_board, self.sel_walls, self.sel_games, self.sel_budget, self.sel_ckpt):
+        for sel in (self.sel_board, self.sel_walls, self.sel_games, self.sel_budget, self.sel_ckpt, self.sel_compare):
             sel.enabled = not running
             sel.handle_event(event)
         self.sel_saved.handle_event(event)
@@ -310,6 +328,9 @@ class BenchmarkScreen(Screen):
             )
             return
 
+        if report.get("budget_interpretation"):
+            render_text_clipped(surface, fonts.get(11), "Shared ceilings do not indicate equal actual expenditure.", PALETTE.text_muted, (x, y), w)
+            y += 18
         if report.get("budget_warning"):
             render_text_clipped(surface, fonts.get(11, bold=True), "NOTE: " + report["budget_warning"], PALETTE.warning, (x, y), w)
             y += 18
@@ -381,6 +402,7 @@ class BenchmarkScreen(Screen):
             self.sel_games,
             self.sel_budget,
             self.sel_ckpt,
+            self.sel_compare,
             self.btn_run,
             self.btn_cancel,
             self.btn_export,

@@ -50,7 +50,7 @@ class PlayScreen(Screen):
         self.screen_id = "spectate" if spectate_mode else "play"
 
         self.board_view = BoardView()
-        self.ai_job: AsyncJob[tuple[int, AgentDecision]] = AsyncJob("ai-move")
+        self.ai_job: AsyncJob[tuple[GameState, AgentDecision]] = AsyncJob("ai-move")
         self._agents: dict[int, Agent | None] = {0: None, 1: None}
 
         # Match & replay state
@@ -278,7 +278,7 @@ class PlayScreen(Screen):
 
         def _work(cancel_tok, _prog):
             dec = agent.select_action(state_snap, budget=budget, cancel_token=cancel_tok)
-            return (state_snap.ply, dec)
+            return (state_snap, dec)
 
         self.ai_job.start(_work)
 
@@ -393,6 +393,8 @@ class PlayScreen(Screen):
         if self.btn_cancel_ai.handle_event(event):
             if self.ai_job.is_running:
                 self.ai_job.cancel()
+                self.paused = True
+                self.btn_pause.label = "Resume"
                 self._notify("Cancelling AI search...", 1.5)
             return
         if self.btn_save_replay.handle_event(event):
@@ -458,16 +460,16 @@ class PlayScreen(Screen):
     def update(self, dt: float) -> None:
         done, res, err = self.ai_job.consume_if_done()
         if done:
-            if err is not None:
+            if err is not None and not self.ai_job.cancel_token.is_cancelled:
                 first_line = err.splitlines()[0]
                 self._notify(f"AI Error: {first_line}", 5.0)
                 self.paused = True
                 self.btn_pause.label = "Resume"
             elif res is not None:
-                expected_ply, dec = res
-                if expected_ply == self.live_state.ply and not self.live_state.is_terminal:
-                    if not (dec.cancelled and self.paused):
-                        self._apply_live_action(dec.action, decision=dec)
+                expected_state, dec = res
+                if (expected_state is self.live_state and not self.live_state.is_terminal
+                        and not self.ai_job.cancel_token.is_cancelled and not dec.cancelled):
+                    self._apply_live_action(dec.action, decision=dec)
         self._maybe_trigger_ai()
 
     def draw(self, surface: pygame.Surface, fonts: FontManager) -> None:
