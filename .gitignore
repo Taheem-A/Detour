@@ -1,0 +1,41 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Detour generated runtime artifacts, models, benchmarks, logs, caches
+checkpoints/
+data/
+logs/
+exports/
+replays/
+solved_db/
+*.pt
+*.pth
+*.ckpt
+*.sqlite
+*.sqlite3
+*.db
+
+# Keep directory structure with .gitkeep where tracked
+!.gitkeep
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
