@@ -269,6 +269,16 @@ class ExactSolver:
                 if time.perf_counter() >= deadline:
                     raise _BudgetExceeded()
 
+        def unmap_idx(
+            canonical_cur: GameState, cur: GameState, idx: int | None, sym: Symmetry
+        ) -> int | None:
+            if idx is None or sym is Symmetry.IDENTITY:
+                return idx
+            mapped = transform_action(
+                canonical_cur.codec.decode(idx), canonical_cur.board_size, sym
+            )
+            return cur.codec.encode(mapped)
+
         def search_ternary(cur: GameState, alpha: int, beta: int) -> tuple[int, int | None]:
             nonlocal nodes, cache_hits
             nodes += 1
@@ -292,11 +302,11 @@ class ExactSolver:
                 cache_hits += 1
                 hint_idx = entry.best_action_idx
                 if entry.lower >= beta:
-                    return entry.lower, entry.best_action_idx
+                    return entry.lower, unmap_idx(canonical_cur, cur, entry.best_action_idx, sym)
                 if entry.upper <= alpha:
-                    return entry.upper, entry.best_action_idx
+                    return entry.upper, unmap_idx(canonical_cur, cur, entry.best_action_idx, sym)
                 if entry.lower == entry.upper:
-                    return entry.lower, entry.best_action_idx
+                    return entry.lower, unmap_idx(canonical_cur, cur, entry.best_action_idx, sym)
                 if entry.lower > alpha:
                     alpha = entry.lower
                 if entry.upper < beta:
@@ -334,13 +344,7 @@ class ExactSolver:
                     hi = best_val
                 memo[key] = _MemoEntry(lower=lo, upper=hi, best_action_idx=best_idx)
 
-            # Map best action from canonical back to original state coordinates
-            if best_idx is not None and sym is not Symmetry.IDENTITY:
-                mapped_act = transform_action(
-                    canonical_cur.codec.decode(best_idx), canonical_cur.board_size, sym
-                )
-                return best_val, cur.codec.encode(mapped_act)
-            return best_val, best_idx
+            return best_val, unmap_idx(canonical_cur, cur, best_idx, sym)
 
         def search_dtw(cur: GameState, alpha: int, beta: int) -> tuple[int, int | None]:
             nonlocal nodes, cache_hits
@@ -365,11 +369,11 @@ class ExactSolver:
                 cache_hits += 1
                 hint_idx = entry.best_action_idx
                 if entry.lower >= beta:
-                    return entry.lower, entry.best_action_idx
+                    return entry.lower, unmap_idx(canonical_cur, cur, entry.best_action_idx, sym)
                 if entry.upper <= alpha:
-                    return entry.upper, entry.best_action_idx
+                    return entry.upper, unmap_idx(canonical_cur, cur, entry.best_action_idx, sym)
                 if entry.lower == entry.upper:
-                    return entry.lower, entry.best_action_idx
+                    return entry.lower, unmap_idx(canonical_cur, cur, entry.best_action_idx, sym)
                 if entry.lower > alpha:
                     alpha = entry.lower
                 if entry.upper < beta:
@@ -410,12 +414,7 @@ class ExactSolver:
                     hi = best_val
                 memo[key] = _MemoEntry(lower=lo, upper=hi, best_action_idx=best_idx)
 
-            if best_idx is not None and sym is not Symmetry.IDENTITY:
-                mapped_act = transform_action(
-                    canonical_cur.codec.decode(best_idx), canonical_cur.board_size, sym
-                )
-                return best_val, cur.codec.encode(mapped_act)
-            return best_val, best_idx
+            return best_val, unmap_idx(canonical_cur, cur, best_idx, sym)
 
         try:
             if compute_dtw:

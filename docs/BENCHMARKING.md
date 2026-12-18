@@ -1,0 +1,61 @@
+# Detour — Benchmarking & Research Guide
+
+## 1. Fair Experimental Comparisons
+
+Detour's benchmarking framework (`detour/benchmark/`) enforces reproducible, transparent agent comparisons:
+
+- **Alternating Starting Positions:** By default (`alternate_sides=True`), every matchup alternates Player 0 and Player 1 across paired games so first-player advantage is symmetrically balanced.
+- **Deterministic Per-Game Seeds:** Derived deterministically from `base_seed` so entire tournaments reproduce bit-for-bit.
+- **Budget Comparability Check:** `TournamentResult.equal_budget_verified` checks whether all participants share the same computational budget (`time_limit_s`, `max_depth`, `max_nodes`, `max_simulations`); if heterogeneous budgets are used, an explicit warning is recorded in JSON/GUI reports.
+- **Uncertainty Quantification:** Reports 95% Wilson score confidence intervals alongside regularized Bradley-Terry relative Elo estimates, average decision time (ms), throughput (nodes/s, simulations/s), average game length (plies), and process/hardware resource usage.
+
+---
+
+## 2. Running Tournaments
+
+### Via Desktop GUI
+Open **Benchmarks** from the Main Menu, toggle 2–6 agents (V0–V5), configure board size, walls, games per pair, and equal budget, click **Run Benchmark**, inspect the live Elo bar chart & table, and export CSV/JSON to `exports/`.
+
+### Via CLI (Windows PowerShell)
+```powershell
+# Equal-time 5-agent round-robin on 5x5 with CSV + JSON export
+.\launch_detour.ps1 benchmark `
+  --agents v0_random v1_heuristic v2_minimax v3_mcts v5_hybrid `
+  --board-size 5 --walls 4 --max-plies 80 --games-per-pair 4 `
+  --time-limit 0.25 --max-depth 4 --max-sims 300 `
+  --export-stem baseline_5x5
+
+# Checkpoint vs algorithmic baseline on 7x7
+.\launch_detour.ps1 benchmark `
+  --agents v1_heuristic v4_neural_mcts `
+  --board-size 7 --walls 8 --games-per-pair 10 `
+  --checkpoint checkpoints\<run>\best.pt
+```
+
+---
+
+## 3. Baseline Empirical Measurements (Measured Locally)
+
+Measured on Windows 11, Intel Core Ultra 9 275HX (24 threads), NVIDIA RTX 5070 Ti Laptop GPU (12 GB VRAM, CUDA 13.0, BF16), Python 3.14.7, PyTorch `2.14.1+cu130`:
+
+### Core Engine & Neural Inference Profile (`detour profile --board-size 7`)
+
+| Workload | CPU Throughput | CUDA GPU Throughput | GPU Speedup |
+|---|---|---|---|
+| Pure-Python Engine (7×7 random games) | **66,808 plies/s** (553.7 games/s) | N/A (CPU engine) | — |
+| `DetourResNet` Compact 4×64 (Batch 1) | **1,490.1 samp/s** | 540.8 samp/s | 0.36× *(CPU faster)* |
+| `DetourResNet` Compact 4×64 (Batch 8) | 3,070.1 samp/s | **4,310.4 samp/s** | **1.40×** |
+| `DetourResNet` Compact 4×64 (Batch 32) | 8,817.9 samp/s | **22,802.2 samp/s** | **2.59×** |
+| `DetourResNet` Compact 4×64 (Batch 128) | 20,452.0 samp/s | **96,690.9 samp/s** | **4.73×** |
+
+### Equal-Time Baseline Round-Robin (5×5, 4 walls, 40 games, `0.25s/move`, `d<=4`, `sims<=300`, `seed=42`)
+
+| Agent | Relative Elo | W-D-L | Score % | 95% Wilson CI | Avg Time (ms) | Avg Plies |
+|---|---|---|---|---|---|---|
+| V1 — Heuristic | 1681.3 | 12-0-4 | 75.0% | [51%, 90%] | 1.3 | 16.4 |
+| V2 — Minimax (Alpha-Beta) | 1681.3 | 12-0-4 | 75.0% | [51%, 90%] | 77.1 | 18.1 |
+| V5 — Hybrid *(no trained ckpt)* | 1681.3 | 12-0-4 | 75.0% | [51%, 90%] | 79.6 | 17.0 |
+| V3 — MCTS (UCT) | 1283.0 | 4-0-12 | 25.0% | [10%, 49%] | 39.4 | 14.6 |
+| V0 — Random *(anchor)* | 1000.0 | 0-0-16 | 0.0% | [0%, 19%] | 0.0 | 11.1 |
+
+*Note:* Notice that under `fast` budget capped at `max_depth=2` (`1.8ms`), depth-2 Minimax scored `10-0-6` against 1-ply V1 Heuristic because `evaluate_fast` skips cut-edge bottleneck features; raising `max_depth=4` within `0.25s` closed the gap immediately. Larger sample sizes (`--games-per-pair 20+`) narrow the Wilson confidence intervals further.

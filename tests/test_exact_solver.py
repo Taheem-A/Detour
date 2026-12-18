@@ -201,3 +201,29 @@ class TestExactSolverSoundness:
         # Same board with a DIFFERENT remaining_plies must NOT falsely hit the DB entry!
         s_diff_horizon = GameState.custom(cfg, (2, 0), (0, 2), (0, 0), current_player=0, ply=3)
         assert db.lookup(s_diff_horizon) is None
+
+    def test_in_memory_memo_cache_hit_unmaps_symmetry_action_correctly(self) -> None:
+        """Regression test: querying all 4 D2 images on the SAME ExactSolver instance must
+        always unmap cached canonical actions into legal optimal actions for each image."""
+        cfg = GameConfig(board_size=3, walls_per_player=1, max_plies=6)
+        # Asymmetric walled board so flipping changes which actions are legal!
+        s = GameState.custom(
+            cfg,
+            p0_pos=(1, 0),
+            p1_pos=(1, 2),
+            walls_remaining=(1, 0),
+            h_walls=1 << (1 * 3 + 0),  # H(1,0) blocks P0 from moving DOWN!
+            current_player=0,
+            ply=0,
+        )
+        for compute_dtw in (False, True):
+            solver = ExactSolver(use_symmetry=True)
+            base_res = solver.solve(s, compute_dtw=compute_dtw)
+            assert base_res.outcome.is_proven
+            for sym in ALL_SYMMETRIES:
+                ts = transform_state(s, sym)
+                res = solver.solve(ts, compute_dtw=compute_dtw)
+                assert res.outcome is base_res.outcome
+                assert res.optimal_action is not None
+                assert ts.is_legal_action(res.optimal_action)
+

@@ -1,48 +1,107 @@
 # Detour — Persistent Engineering Progress Log
 
 ## Current Milestone
-**M7 — Integration, Profiling, Documentation & Release** *(M0–M6 Completed & Validated)*
-
-*(Execution order note: Building real M4 Benchmarking, M5 Neural/RL, and M6 Exact Solver & V5 Hybrid backends before M3 Desktop GUI so every GUI screen wires directly into live, tested systems with zero stubs.)*
+**COMPLETE — All Milestones (M0 through M7) Delivered & Validated**
 
 ---
 
 ## Verified Execution Environment
 - **OS:** Windows 11 (`Windows-11-10.0.26300-SP0`)
-- **CPU:** 24 logical processors (Intel Core Ultra 9 275HX)
-- **GPU:** NVIDIA GeForce RTX 5070 Ti Laptop GPU (12,227 MiB VRAM, Driver 616.92, CUDA 13.4)
-- **Python:** 3.14.7 (`.venv`)
-- **Dependencies:** `torch 2.14.1+cu130` (CUDA+BF16 verified), `numpy 2.5.5`, `pygame-ce 2.5.8`, `psutil 7.2.2`, `pytest 9.2.0`
+- **CPU:** Intel Core Ultra 9 275HX (24 logical threads)
+- **GPU:** NVIDIA GeForce RTX 5070 Ti Laptop GPU (12,227 MiB VRAM, Driver 616.92, CUDA 13.4, BF16 supported)
+- **RAM:** 31.43 GB usable
+- **Python:** 3.14.7 (isolated virtual environment `.venv`)
+- **Verified Packages (`requirements.txt`):**
+  - `torch 2.14.1+cu130` (CUDA available: `True`, BF16: `True`)
+  - `numpy 2.5.5`
+  - `pygame-ce 2.5.8` (SDL 2.32.10)
+  - `psutil 7.2.2`
+  - `pytest 9.2.0`
 
 ---
 
 ## Completed Milestones
 
 ### M0 — Architecture & Specification
-- [x] Verified hardware/Python/CUDA compatibility, created `.venv`, authored `docs/RULES.md` and `docs/ARCHITECTURE.md`.
+- [x] Inspected hardware, Python 3.14.7, CUDA 13.0 compatibility, and created `.venv`.
+- [x] Authored authoritative rules (`docs/RULES.md`) and modular architecture (`docs/ARCHITECTURE.md`).
+- [x] Configured Git repository, `.gitignore`, `pyproject.toml`, `requirements.txt`, `detour/config.py`, `detour/logging_utils.py`.
 
 ### M1 — Core Game Engine (`detour/engine`)
-- [x] Standalone stdlib-only game engine with bitboard BFS, shortest-path edge filtering, 64-bit Zobrist hashing, D2 symmetries, JSON serialization, and replays.
-- [x] 36/36 tests passing; 51,485 plies/s single-threaded pure Python.
+- [x] Pure-Python stdlib-only engine (`types.py`, `actions.py`, `state.py`, `symmetry.py`, `replay.py`).
+- [x] Configurable `N x N` boards (odd/even, default `7x7`), single-edge walls (default `8`), configurable `max_plies` & `starting_player`.
+- [x] Bitboard walls + 6-operation bitboard BFS + exact shortest-path edge filtering (**66,808 plies/s**, **553.7 games/s** on 7x7).
+- [x] 64-bit deterministic Zobrist hashing (horizon-free & horizon-aware), exact $D_2$ dihedral symmetry group, JSON serialization, and replays.
+- [x] Normal-Play no-legal-actions handling (`NO_LEGAL_ACTIONS`), verified against naive BFS across random boards.
 
 ### M2 — Algorithmic AI (`detour/agents`)
-- [x] Common `Agent` interface, `ProofStatus`, `SearchBudget`, `CancelToken`, `AgentDecision`, `CandidateEvaluation`.
+- [x] Unified `Agent` interface, `ProofStatus`, `SearchBudget`, `CancelToken`, `AgentDecision`.
 - [x] **V0 Random**: seeded uniform legal selection.
-- [x] **V1 Heuristic**: interpretable graph-theoretic evaluation (shortest distance, pawn-aware distance, tempo, wall advantage, path redundancy, cut-edge/detour bottlenecks, mobility, horizon reachability, tactical threats).
-- [x] **V2 Minimax**: Negamax + Alpha-Beta + Iterative Deepening + collision-free horizon-aware TT (EXACT/LOWER/UPPER bounds + ply-normalized mate scores) + tactical/killer/TT move ordering + mathematically sound proof propagation + safe cancellation.
-- [x] **V3 MCTS**: UCT tree search with exact alternating-player backpropagation, reproducible RNG, and `random` / `shortest_path` / `heuristic` rollout modes.
-- [x] **Validation:** 51/51 total pytest tests passing in 1.62s (including exact score equivalence between full V2 and naive Negamax at depths 1–3).
+- [x] **V1 Heuristic**: interpretable graph-theoretic evaluator (shortest path, pawn-aware distance, tempo, wall inventory, path redundancy, cut-edge bottlenecks, mobility, horizon reachability, tactical threats).
+- [x] **V2 Minimax**: Negamax + alpha-beta + iterative deepening + collision-free horizon-aware TT (EXACT/LOWER/UPPER bounds + ply-normalized mate scores) + tactical/killer/TT move ordering + sound proof propagation + safe cancellation. Verified exact score equivalence against naive Negamax at depths 1–3.
+- [x] **V3 MCTS**: Conventional UCT tree search with alternating-player backpropagation and configurable `random` / `shortest_path` / `heuristic` rollouts.
+
+### M3 — Desktop Application (`detour/gui`)
+- [x] Minimalist dark-slate `pygame-ce` desktop studio (`theme.py`, `widgets.py`, `workers.py`, `board_view.py`, `analysis_panel.py`, `app.py`).
+- [x] All 6 screens fully wired to live backends with non-blocking worker threads:
+  - **Main Menu** (animated geometric emblem, hardware pill, 6 navigation cards)
+  - **Play & Spectate** (HvH, HvAI, AIvAI, rules config, V0–V5 + checkpoint selection, pawn glide animations, ghost wall preview + illegal reason feedback, shortest paths, move history & replay controls, live AI Analysis panel)
+  - **Analyze & Solve** (interactive board editor, presets, live Exact Mathematical Solver with DTW & SQLite DB, side-by-side AI evaluation)
+  - **Train Studio** (profile/arch/device/resume config, Start/Safe Stop, live KPI cards, real-time Loss & Win-Rate charts, checkpoint table)
+  - **Benchmarks** (2–6 agent round-robin runner, Elo bar chart, Wilson CI & throughput table, CSV/JSON export, saved report loader)
+  - **Settings** (persistent defaults, hardware diagnostics, live CPU vs CUDA profiler)
+- [x] Visually inspected rendered screenshots of all 6 screens and resolved half-width selector truncation.
+
+### M4 — Benchmarking Infrastructure (`detour/benchmark`)
+- [x] Headless `TournamentRunner` (head-to-head & round-robin, alternating sides, deterministic seeding, heterogeneous-budget disclosure, cancellation).
+- [x] 95% Wilson score confidence intervals & regularized Bradley-Terry relative Elo estimation (`stats.py`).
+- [x] CSV/JSON exporters & loaders (`exporter.py`) + empirical CPU vs CUDA profiler (`profiler.py`).
+- [x] Verified empirically on RTX 5070 Ti: CPU beats GPU at `batch=1` (`1,490` vs `541 samp/s`), while GPU achieves `1.40x` at `batch=8`, `2.59x` at `batch=32`, and `4.73x` (`96,691 samp/s`) at `batch=128`.
+
+### M5 — Neural Network & Reinforcement Learning (`detour/neural` + `v4_neural_mcts.py`)
+- [x] 12-plane spatial encoder + exact 4x $D_2$ tensor/policy symmetry transformations (`encoding.py`).
+- [x] `DetourResNet` (`tiny`/`compact`/`standard`/`large`) with legal-masked policy head and tanh value head (`network.py`).
+- [x] **V4 Neural MCTS**: PUCT tree search with virtual-loss batched inference, Dirichlet noise, temperature schedules, and explicit `UNTRAINED MODEL` disclosure (`v4_neural_mcts.py`).
+- [x] Ring `ReplayBuffer` with on-the-fly symmetry augmentation & `.npz` persistence (`replay_buffer.py`).
+- [x] Lockstep batched GPU self-play + Windows spawn-safe CPU multiprocessing (`self_play.py`).
+- [x] Full `SelfPlayTrainer` with CUDA BF16/FP16 AMP + CPU fallback, periodic evaluation vs frozen baselines, atomic checkpoints, safe `CancelToken` stop, and seamless resumption (`trainer.py`, `checkpoint.py`, `profiles.py`).
+
+### M6 — Exact Mathematical Solver & V5 Hybrid (`detour/solver` + `v5_hybrid.py`)
+- [x] Independent `ExactSolver` with $D_2$ symmetry canonicalization, horizon-aware memoization, optional exact DTW, and strict `UNKNOWN` handling on budget exhaustion (`exact_solver.py`).
+- [x] Fixed symmetry unmapping on in-memory memo cache hits (caught by 40-game tournament validation and locked down with dedicated regression test).
+- [x] Cross-validated 100% against independent unpruned brute-force `naive_exact_solve` (`reference_solver.py`).
+- [x] Persistent SQLite `SolvedPositionDB` (`database.py`).
+- [x] **V5 Hybrid** (`v5_hybrid.py`) & unified agent registry (`registry.py`).
+
+### M7 — Integration, CLI, Launchers, Documentation & Release
+- [x] Full CLI (`detour/cli.py`, `detour/__main__.py`) supporting `gui`, `play`, `train`, `benchmark`, `solve`, `profile`.
+- [x] One-click Windows launchers (`launch_detour.bat`, `launch_detour.ps1`) verified end-to-end.
+- [x] Comprehensive documentation (`README.md`, `docs/RULES.md`, `docs/ARCHITECTURE.md`, `docs/AGENTS.md`, `docs/MATH_FOUNDATIONS.md`, `docs/TRAINING.md`, `docs/BENCHMARKING.md`, `docs/SOLVER.md`, `docs/TROUBLESHOOTING.md`).
 
 ---
 
-## Remaining Work
-- [ ] **M4 — Benchmarking Infrastructure**: tournaments, round-robin, Wilson CIs, Elo ratings, hardware profiler, CSV/JSON export.
-- [ ] **M5 — Neural Network & RL**: 12-plane encoder, `DetourResNet`, V4 PUCT MCTS, replay buffer, self-play, AMP training, checkpoint save/resume, bounded end-to-end training smoke test.
-- [ ] **M6 — Exact Solver & V5 Hybrid**: horizon-aware exhaustive solver with D2 canonicalization & SQLite DB, independent reference cross-validation, V5 Hybrid agent.
-- [ ] **M3 — Desktop Application**: polished `pygame-ce` minimalist GUI covering all 6 screens (Main Menu, Play/Spectate, Analyze, Train, Benchmarks, Settings) with responsive worker threads.
-- [ ] **M7 — Integration, Docs & Release**: CLI, Windows launchers (`launch_detour.bat` / `.ps1`), full documentation suite, profiling, final validation sweep.
+## Final Automated Test Results
+- **Command:** `.\.venv\Scripts\python.exe -m pytest -v`
+- **Result:** **87 passed in 31.45s** (0 failed, 0 skipped) across 9 test modules:
+  - `tests/test_engine.py`: 31 passed
+  - `tests/test_algorithmic_agents.py`: 15 passed
+  - `tests/test_neural_and_rl.py`: 14 passed
+  - `tests/test_exact_solver.py`: 7 passed
+  - `tests/test_symmetry.py`: 5 passed
+  - `tests/test_cli.py`: 5 passed
+  - `tests/test_benchmark.py`: 4 passed
+  - `tests/test_hybrid.py`: 3 passed
+  - `tests/test_gui_smoke.py`: 3 passed
 
 ---
 
 ## Known Defects
-None.
+None. (Explicit engineering & theoretical scope limitations are documented in `docs/TROUBLESHOOTING.md`.)
+
+---
+
+## Continuation Instructions
+The platform is release-ready and fully extensible. Recommended next research steps for the user:
+1. Double-click `launch_detour.bat` to explore Play, Spectate, Analyze & Solve, Train Studio, Benchmarks, and Settings.
+2. Run a short or extended local GPU training session (`.\launch_detour.ps1 train --profile short_experiment --board-size 7`) to train a 7×7 neural checkpoint and benchmark V4/V5 against V1–V3.
+3. Expand `solved_db/solved_positions.sqlite` via `.\launch_detour.ps1 solve` on progressively larger small-board configurations.
