@@ -1,7 +1,9 @@
 # Independent engineering audit
 
-**Baseline** `b066d6d527b45b503775d92c2382586e80927a33` (main at audit start).  
-**Branch** `audit/pre-training-validation`  
+**Baseline** `b066d6d527b45b503775d92c2382586e80927a33` (main at audit start).
+
+**Branch** `audit/pre-training-validation`
+
 **Decision** Bounded local CUDA training and validation are demonstrated. An overnight run remains conditional on a longer pilot, completed code review, and an explicit launch decision.
 
 ## Scope and method
