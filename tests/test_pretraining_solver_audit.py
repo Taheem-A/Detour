@@ -94,10 +94,15 @@ def test_exhaustive_reachable_outcomes_and_witnesses(config):
             for compute_dtw in (False, True):
                 result = reused.solve(state, compute_dtw=compute_dtw, find_all_optimal=True)
                 assert result.outcome.ternary_value == expected
+                fresh = ExactSolver(use_symmetry=symmetry).solve(state, compute_dtw=compute_dtw)
+                assert fresh.outcome.ternary_value == expected
                 if state.is_terminal:
                     continue
                 optimal = dtw if compute_dtw else wdl
                 assert result.optimal_action in optimal
+                assert fresh.optimal_action in optimal
+                if compute_dtw:
+                    assert fresh.distance_to_end_plies == distance
                 assert set(result.optimal_actions) == set(optimal)
                 if compute_dtw:
                     assert result.distance_to_end_plies == distance

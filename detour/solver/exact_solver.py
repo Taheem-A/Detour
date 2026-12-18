@@ -256,8 +256,9 @@ class ExactSolver:
 
         from detour.engine import Symmetry
 
-        if compute_dtw and state.remaining_plies >= _DTW_BASE:
-            raise ValueError(f"DTW requires fewer than {_DTW_BASE} remaining plies.")
+        # Configuration is part of the memo key, so this mate-score base is stable
+        # for every cached state and large enough to encode its full horizon.
+        dtw_base = max(_DTW_BASE, state.config.max_plies + 1)
 
         memo = self._memo_dtw if compute_dtw else self._memo_ternary
         deadline = (t0 + time_limit_s) if time_limit_s is not None else None
@@ -369,7 +370,7 @@ class ExactSolver:
             if cur.is_terminal:
                 if cur.outcome is Outcome.DRAW:
                     return 0, None
-                return (_DTW_BASE if cur.winner == cur.current_player else -_DTW_BASE), None
+                return (dtw_base if cur.winner == cur.current_player else -dtw_base), None
 
             if self._is_sound_horizon_draw(cur):
                 return 0, cur.legal_action_indices()[0]
@@ -398,7 +399,7 @@ class ExactSolver:
             ordered = self._order_actions(
                 canonical_cur, canonical_cur.legal_action_indices(), hint_idx
             )
-            best_val = -(_DTW_BASE + 10)
+            best_val = -(dtw_base + 10)
             best_idx: int | None = ordered[0]
 
             for idx in ordered:
@@ -418,11 +419,11 @@ class ExactSolver:
 
             if key in memo or len(memo) < self.max_memo_entries:
                 prev = memo.get(key)
-                lo = prev.lower if prev is not None else -_DTW_BASE
-                hi = prev.upper if prev is not None else _DTW_BASE
+                lo = prev.lower if prev is not None else -dtw_base
+                hi = prev.upper if prev is not None else dtw_base
                 if best_val <= alpha_orig:
                     hi = min(hi, best_val)
-                    best_idx_to_store = prev.best_action_idx if prev is not None and prev.lower > -_DTW_BASE else best_idx
+                    best_idx_to_store = prev.best_action_idx if prev is not None and prev.lower > -dtw_base else best_idx
                 elif best_val >= beta:
                     lo = max(lo, best_val)
                     best_idx_to_store = prev.best_action_idx if prev is not None and prev.lower > best_val else best_idx
@@ -438,16 +439,16 @@ class ExactSolver:
 
         try:
             if compute_dtw:
-                score, best_idx = search_dtw(state, -_DTW_BASE - 1, _DTW_BASE + 1)
+                score, best_idx = search_dtw(state, -dtw_base - 1, dtw_base + 1)
             else:
                 score, best_idx = search_ternary(state, -2, 2)
 
             if score > 0:
                 exact_outcome = ExactOutcome.EXACT_WIN
-                dtw = (_DTW_BASE - score) if compute_dtw else None
+                dtw = (dtw_base - score) if compute_dtw else None
             elif score < 0:
                 exact_outcome = ExactOutcome.EXACT_LOSS
-                dtw = (_DTW_BASE + score) if compute_dtw else None
+                dtw = (dtw_base + score) if compute_dtw else None
             else:
                 exact_outcome = ExactOutcome.EXACT_DRAW
                 dtw = None
@@ -462,7 +463,7 @@ class ExactSolver:
                 for idx in state.legal_action_indices():
                     nxt = state.apply_action_index(idx, validate=False)
                     if compute_dtw:
-                        cv, _ = search_dtw(nxt, -_DTW_BASE - 1, _DTW_BASE + 1)
+                        cv, _ = search_dtw(nxt, -dtw_base - 1, dtw_base + 1)
                         v = _parent_from_child_dtw(cv)
                     else:
                         cv, _ = search_ternary(nxt, -2, 2)
@@ -525,6 +526,12 @@ class ExactSolver:
 
             return result
 
+        except RecursionError:
+            return ExactSolveResult(
+                outcome=ExactOutcome.UNKNOWN, nodes_explored=nodes, cache_hits=cache_hits,
+                elapsed_s=time.perf_counter() - t0, budget_exhausted=True,
+                notes="UNKNOWN: Python recursion depth exhausted before proof completion.",
+            )
         except _BudgetExceeded:
             return ExactSolveResult(
                 outcome=ExactOutcome.UNKNOWN,
