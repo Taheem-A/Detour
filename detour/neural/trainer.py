@@ -16,6 +16,7 @@ import numpy as np
 import psutil
 import torch
 import torch.nn.functional as F
+from filelock import FileLock
 
 from detour.agents.base import CancelToken, SearchBudget
 from detour.agents.v0_random import RandomAgent
@@ -71,6 +72,10 @@ class SelfPlayTrainer:
         *,
         resume_from: str | Path | None = None,
     ) -> None:
+        for name in ("iterations", "games_per_iteration", "mcts_simulations", "self_play_batch_games",
+                     "self_play_workers", "replay_buffer_capacity", "batch_size", "train_steps_per_iteration"):
+            if getattr(config, name) < 1:
+                raise ValueError(f"{name} must be positive.")
         self.config = config
         self.output_dir = Path(output_dir)
         self.device = resolve_torch_device(config.device)
@@ -85,16 +90,21 @@ class SelfPlayTrainer:
         self.total_train_steps: int = 0
         self.best_eval_win_rate: float = -1.0
         self.metrics_history: list[dict[str, Any]] = []
+        self._expected_latest_generation: str | None = None
 
         if resume_from is not None:
             resume_path = Path(resume_from)
             model, meta, payload = load_checkpoint(resume_path, device=self.device)
             self.model = model
             self.config.seed = meta.seed
+            _set_global_seeds(meta.seed)
             # Branching from an older generation must preserve existing run files.
             latest = self.output_dir / "latest.pt"
-            if latest.exists() and inspect_checkpoint(latest).replay_generation != meta.replay_generation:
-                self.output_dir = self.output_dir / f"fork_{uuid4().hex[:12]}"
+            if latest.exists():
+                if inspect_checkpoint(latest).replay_generation != meta.replay_generation:
+                    self.output_dir = self.output_dir / f"fork_{uuid4().hex[:12]}"
+                else:
+                    self._expected_latest_generation = meta.replay_generation
             self.net_config = meta.network_config
             self.game_config = meta.game_config
             self.config.board_size = meta.game_config.board_size
@@ -206,14 +216,19 @@ class SelfPlayTrainer:
         buffer_path = self.output_dir / f"replay_{generation}.npz"
         self.replay_buffer.save(buffer_path, generation=generation)
         meta = self._build_metadata(generation=generation)
-        paths = [self.output_dir / "latest.pt"]
+        paths = []
         if not initial:
-            paths.insert(0, self.output_dir / f"iter_{self.iteration:04d}.pt")
+            archive = self.output_dir / f"iter_{self.iteration:04d}.pt"
+            if archive.exists():
+                archive = self.output_dir / f"iter_{self.iteration:04d}_{generation}.pt"
+            paths.append(archive)
+        paths.append(self.output_dir / "latest.pt")
         if best:
-            paths.insert(0, self.output_dir / "best.pt")
+            paths.append(self.output_dir / "best.pt")
         for path in paths:
             save_checkpoint(path, self.model, meta, optimizer=self.optimizer,
                             scheduler=self.scheduler, scaler=self._scaler)
+        self._expected_latest_generation = generation
         # Compatibility export only. Resumption always reads the immutable snapshot.
         alias = self.output_dir / "replay_buffer.npz"
         temporary = alias.with_suffix(".tmp.npz")
@@ -244,38 +259,29 @@ class SelfPlayTrainer:
 
             self.optimizer.zero_grad(set_to_none=True)
 
-            if self._amp_enabled:
-                with torch.amp.autocast("cuda", dtype=self._amp_dtype):
-                    logits, pred_v = self.model(x)
-                    log_probs = DetourResNet.masked_log_softmax(logits, mask_t)
-                    policy_loss = -(target_p * log_probs).sum(dim=-1).mean()
-                    value_loss = F.mse_loss(pred_v.float(), target_v)
-                    total_loss = policy_loss + self.config.value_loss_weight * value_loss
-
-                if self._scaler is not None:
-                    self._scaler.scale(total_loss).backward()
-                    self._scaler.unscale_(self.optimizer)
-                    torch.nn.utils.clip_grad_norm_(
-                        self.model.parameters(), self.config.grad_clip_norm
-                    )
-                    self._scaler.step(self.optimizer)
-                    self._scaler.update()
-                else:
-                    total_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(
-                        self.model.parameters(), self.config.grad_clip_norm
-                    )
-                    self.optimizer.step()
-            else:
+            with torch.amp.autocast(self.device.type, dtype=self._amp_dtype, enabled=self._amp_enabled):
                 logits, pred_v = self.model(x)
                 log_probs = DetourResNet.masked_log_softmax(logits, mask_t)
                 policy_loss = -(target_p * log_probs).sum(dim=-1).mean()
-                value_loss = F.mse_loss(pred_v, target_v)
+                value_loss = F.mse_loss(pred_v.float(), target_v)
                 total_loss = policy_loss + self.config.value_loss_weight * value_loss
+            if not bool(torch.isfinite(total_loss)):
+                raise FloatingPointError("Non-finite training loss; previous checkpoint remains available.")
+
+            if self._scaler is not None:
+                old_scale = self._scaler.get_scale()
+                self._scaler.scale(total_loss).backward()
+                self._scaler.unscale_(self.optimizer)
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm)
+                self._scaler.step(self.optimizer)
+                self._scaler.update()
+                if self._scaler.get_scale() < old_scale:
+                    # GradScaler skipped the optimizer update after detecting non-finite gradients.
+                    continue
+            else:
                 total_loss.backward()
-                torch.nn.utils.clip_grad_norm_(
-                    self.model.parameters(), self.config.grad_clip_norm
-                )
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm,
+                                               error_if_nonfinite=True)
                 self.optimizer.step()
 
             sum_ploss += float(policy_loss.item())
@@ -359,6 +365,20 @@ class SelfPlayTrainer:
         }
 
     def run(
+        self, *, additional_iterations: int | None = None,
+        cancel_token: CancelToken | None = None,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    ) -> TrainingRunResult:
+        # Prevent concurrent trainers (including stale objects) from publishing to the same run.
+        with FileLock(str(self.output_dir / ".training.lock"), timeout=0):
+            latest = self.output_dir / "latest.pt"
+            actual = inspect_checkpoint(latest).replay_generation if latest.exists() else None
+            if actual != self._expected_latest_generation or (latest.exists() and actual is None):
+                raise RuntimeError("Training run changed since initialization; reopen its checkpoint.")
+            return self._run(additional_iterations=additional_iterations, cancel_token=cancel_token,
+                             progress_callback=progress_callback)
+
+    def _run(
         self,
         *,
         additional_iterations: int | None = None,
@@ -371,6 +391,8 @@ class SelfPlayTrainer:
             if additional_iterations is None
             else additional_iterations
         )
+        if target_iters < 0:
+            raise ValueError("additional_iterations cannot be negative.")
         latest_path = self.output_dir / "latest.pt"
         best_path = self.output_dir / "best.pt"
         metrics_path = self.output_dir / "metrics.json"
@@ -435,6 +457,8 @@ class SelfPlayTrainer:
                 self.config.train_steps_per_iteration, None
             )
             train_dt = time.perf_counter() - train_t0
+            if steps_run == 0:
+                raise RuntimeError("No optimizer updates completed; previous checkpoint remains available.")
             # Preserve the original schedule and hold eta_min after its planned horizon.
             if self.scheduler.last_epoch < self.scheduler.T_max:
                 self.scheduler.step()
@@ -503,7 +527,7 @@ class SelfPlayTrainer:
             is_best = eval_score is not None and eval_score >= self.best_eval_win_rate
             if is_best:
                 self.best_eval_win_rate = eval_score
-            self._save_generation(best=is_best or self.iteration == 1 and self.config.eval_games <= 0)
+            self._save_generation(best=is_best or (self.iteration == 1 and not eval_metrics))
             metrics_path.write_text(
                 json.dumps(
                     {

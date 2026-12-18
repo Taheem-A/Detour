@@ -157,6 +157,8 @@ def generate_self_play_games_batched(
     cancel_token: CancelToken | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Generate `num_games` self-play games running `batch_games` concurrently with batched inference."""
+    if num_games < 1 or mcts_simulations < 1 or batch_games < 1:
+        raise ValueError("Self-play games, simulations, and batch size must be positive.")
     t0 = time.perf_counter()
     dev = device or next(model.parameters()).device
     model.eval()
@@ -364,6 +366,8 @@ def generate_self_play_games_mp(
     cancel_token: CancelToken | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Windows spawn-safe multi-worker CPU self-play generator."""
+    if num_games < 1 or num_workers < 1 or mcts_simulations < 1:
+        raise ValueError("Self-play games, workers, and simulations must be positive.")
     t0 = time.perf_counter()
     workers = max(1, min(num_workers, num_games))
     cpu_state_dict = {k: v.detach().cpu() for k, v in model.state_dict().items()}

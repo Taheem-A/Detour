@@ -47,6 +47,14 @@ class ReplayBuffer:
         legal_mask: np.ndarray,
         value: float,
     ) -> None:
+        if (planes.shape != self._planes.shape[1:] or policy.shape != (self.action_space_size,)
+                or legal_mask.shape != (self.action_space_size,)):
+            raise ValueError("Training sample does not match replay buffer dimensions.")
+        if (not np.isfinite(planes).all() or not np.isfinite(policy).all()
+                or not np.isfinite(value) or not -1.0 <= value <= 1.0
+                or (policy < 0).any() or not np.isclose(policy.sum(), 1.0, atol=1e-5)
+                or np.any(policy[~legal_mask.astype(bool)] != 0)):
+            raise ValueError("Invalid training sample policy, mask, or value.")
         idx = self._cursor
         self._planes[idx] = planes
         self._policies[idx] = policy
@@ -132,6 +140,9 @@ class ReplayBuffer:
             masks, values = data["masks"], data["values"]
             if any(len(array) != size for array in (planes, policies, masks, values)):
                 raise ValueError("Replay buffer metadata and array sizes differ.")
+            if (planes.shape[1:] != buf._planes.shape[1:] or policies.shape[1:] != buf._policies.shape[1:]
+                    or masks.shape[1:] != buf._masks.shape[1:] or values.ndim != 1):
+                raise ValueError("Replay buffer arrays do not match board dimensions.")
             if cap == stored_cap:
                 # Preserve physical order as well as cursor for reproducible sampling.
                 buf._planes[:size] = planes
