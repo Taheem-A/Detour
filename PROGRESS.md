@@ -1,7 +1,11 @@
 # Detour — Persistent Engineering Progress Log
 
 ## Current Milestone
-**COMPLETE — All Milestones (M0 through M7) Delivered & Validated**
+**Independent pre-training validation — audit branch**
+
+See [AUDIT.md](AUDIT.md), [DEFECTS.md](DEFECTS.md), [VALIDATION.md](VALIDATION.md), [BENCHMARKS.md](BENCHMARKS.md) and [TRAINING_READINESS.md](TRAINING_READINESS.md).
+
+The M0–M7 record below is the original implementation history at baseline `b066d6d`. The independent audit reproduced two solver defects, a V2 proof defect, and additional training, engine, benchmark and GUI defects; the prior release-ready assessment is superseded by the conditional readiness decision. Baseline: 87 passed in 28.99 s; audit branch: 132 passed in 39.27 s. No extended or overnight training was initiated.
 
 ---
 
@@ -96,12 +100,20 @@
 ---
 
 ## Known Defects
-None. (Explicit engineering & theoretical scope limitations are documented in `docs/TROUBLESHOOTING.md`.)
+See [DEFECTS.md](DEFECTS.md) for confirmed defects, fixes, evidence and remaining validation limits.
 
 ---
 
 ## Continuation Instructions
-The platform is release-ready and fully extensible. Recommended next research steps for the user:
+The original implementation recommended the following research workflows. For current readiness and measured training settings, consult [TRAINING_READINESS.md](TRAINING_READINESS.md).
 1. Double-click `launch_detour.bat` to explore Play, Spectate, Analyze & Solve, Train Studio, Benchmarks, and Settings.
 2. Run a short or extended local GPU training session (`.\launch_detour.ps1 train --profile short_experiment --board-size 7`) to train a 7×7 neural checkpoint and benchmark V4/V5 against V1–V3.
 3. Expand `solved_db/solved_positions.sqlite` via `.\launch_detour.ps1 solve` on progressively larger small-board configurations.
+
+## Audit continuation record
+
+- Branch: `audit/pre-training-validation`; source/test validation commit `2327a97`.
+- Final automated result: 132 passed, 0 failed, 0 skipped (39.27 s). Raw results under `audit_results/`.
+- All supplied defects reproduced before changes, with permanent regressions. Additional confirmed findings in `DEFECTS.md`.
+- CUDA bounded 7x7 validation complete (two iterations with stop/resume, plus final-code 48-simulation pilot); algorithmic 60-game and checkpoint comparisons exported.
+- Initial 20-generation soak and any overnight run require an explicit launch decision. Native GUI, full replay occupancy, FP16-only hardware and power-loss behavior remain unverified.

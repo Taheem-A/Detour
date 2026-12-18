@@ -1,0 +1,3 @@
+game_index,player0_name,player1_name,seed,outcome,terminal_reason,plies,duration_s,p0_total_time_s,p1_total_time_s,p0_moves,p1_moves,p0_nodes,p1_nodes,p0_simulations,p1_simulations
+0,V4-iter1,V4-iter2,321,DRAW,MAX_PLIES_REACHED,200,17.022117,16.041919,0.728699,100,100,8550,12305,792,1200
+1,V4-iter2,V4-iter1,322,WIN_P1,GOAL_REACHED,128,0.818777,0.435186,0.330445,64,64,13517,8364,768,512

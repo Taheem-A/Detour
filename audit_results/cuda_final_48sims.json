@@ -1,0 +1,374 @@
+{
+  "config": {
+    "profile_name": "short_experiment",
+    "board_size": 7,
+    "walls_per_player": 8,
+    "max_plies": 200,
+    "architecture_preset": "compact",
+    "iterations": 1,
+    "games_per_iteration": 8,
+    "mcts_simulations": 48,
+    "c_puct": 1.5,
+    "dirichlet_alpha": 0.3,
+    "dirichlet_epsilon": 0.25,
+    "temp_threshold_ply": 14,
+    "self_play_batch_games": 8,
+    "self_play_workers": 1,
+    "replay_buffer_capacity": 30000,
+    "batch_size": 128,
+    "train_steps_per_iteration": 30,
+    "learning_rate": 0.001,
+    "min_learning_rate": 0.0001,
+    "weight_decay": 0.0001,
+    "value_loss_weight": 1.0,
+    "grad_clip_norm": 2.0,
+    "use_amp": true,
+    "augment_symmetry": true,
+    "eval_interval": 2,
+    "eval_games": 2,
+    "eval_simulations": 24,
+    "eval_opponent": "v0_random",
+    "device": "cuda",
+    "seed": 20261219,
+    "run_name": "short_experiment"
+  },
+  "metrics": [
+    {
+      "iteration": 1,
+      "games_this_iter": 8,
+      "total_games": 8,
+      "total_train_steps": 30,
+      "buffer_size": 533,
+      "policy_loss": 1.97551,
+      "value_loss": 0.29814,
+      "total_loss": 2.27365,
+      "self_play_draw_rate": 0.0,
+      "self_play_avg_plies": 66.62,
+      "self_play_s": 22.86,
+      "train_s": 2.183,
+      "gradient_updates": 30,
+      "iter_s": 26.894,
+      "samples_per_sec": 23.3,
+      "learning_rate": 0.0001,
+      "device": "cuda",
+      "amp_dtype": "bfloat16",
+      "cpu_percent": 8.5,
+      "ram_percent": 51.0,
+      "gpu_mem_mb": 68.9,
+      "eval_opponent": "v0_random",
+      "eval_win_rate": 0.5,
+      "eval_draw_rate": 0.0,
+      "eval_score_rate": 0.5
+    }
+  ],
+  "wall_s": 28.66042099997867,
+  "peak_torch_allocated_mib": 89.55322265625,
+  "peak_torch_reserved_mib": 112.0,
+  "storage_bytes": 11593185,
+  "resource_samples": [
+    {
+      "rss_mib": 813.3203125,
+      "cpu_percent": 0.0,
+      "process_cpu_percent": 0.0,
+      "system_ram_used_mib": 14803.98828125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 218.0
+    },
+    {
+      "rss_mib": 870.55078125,
+      "cpu_percent": 6.8,
+      "process_cpu_percent": 78.3,
+      "system_ram_used_mib": 14876.34375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 218.0
+    },
+    {
+      "rss_mib": 894.25390625,
+      "cpu_percent": 7.9,
+      "process_cpu_percent": 90.4,
+      "system_ram_used_mib": 14911.2421875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 218.0
+    },
+    {
+      "rss_mib": 968.671875,
+      "cpu_percent": 8.2,
+      "process_cpu_percent": 90.7,
+      "system_ram_used_mib": 14976.8046875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 218.0
+    },
+    {
+      "rss_mib": 976.81640625,
+      "cpu_percent": 5.2,
+      "process_cpu_percent": 96.5,
+      "system_ram_used_mib": 14986.0703125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 218.0
+    },
+    {
+      "rss_mib": 1002.8125,
+      "cpu_percent": 7.6,
+      "process_cpu_percent": 102.7,
+      "system_ram_used_mib": 14997.92578125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1009.76953125,
+      "cpu_percent": 6.9,
+      "process_cpu_percent": 98.6,
+      "system_ram_used_mib": 15013.421875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1064.08984375,
+      "cpu_percent": 7.0,
+      "process_cpu_percent": 98.3,
+      "system_ram_used_mib": 15073.25,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1094.9296875,
+      "cpu_percent": 5.7,
+      "process_cpu_percent": 98.8,
+      "system_ram_used_mib": 15098.01171875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1092.84375,
+      "cpu_percent": 10.0,
+      "process_cpu_percent": 99.0,
+      "system_ram_used_mib": 15100.5078125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1118.4453125,
+      "cpu_percent": 5.8,
+      "process_cpu_percent": 98.8,
+      "system_ram_used_mib": 15126.9921875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1281.30078125,
+      "cpu_percent": 7.4,
+      "process_cpu_percent": 99.4,
+      "system_ram_used_mib": 15288.69921875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1287.3046875,
+      "cpu_percent": 5.5,
+      "process_cpu_percent": 101.3,
+      "system_ram_used_mib": 15294.48046875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1388.5546875,
+      "cpu_percent": 9.9,
+      "process_cpu_percent": 92.4,
+      "system_ram_used_mib": 15395.5234375,
+      "gpu_util_percent": 4.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1406.03125,
+      "cpu_percent": 6.6,
+      "process_cpu_percent": 96.0,
+      "system_ram_used_mib": 15424.7109375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1408.16015625,
+      "cpu_percent": 7.1,
+      "process_cpu_percent": 88.8,
+      "system_ram_used_mib": 15417.28515625,
+      "gpu_util_percent": 1.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1408.49609375,
+      "cpu_percent": 6.9,
+      "process_cpu_percent": 96.8,
+      "system_ram_used_mib": 15421.21875,
+      "gpu_util_percent": 4.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1405.484375,
+      "cpu_percent": 9.9,
+      "process_cpu_percent": 95.2,
+      "system_ram_used_mib": 15411.4921875,
+      "gpu_util_percent": 4.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1405.65625,
+      "cpu_percent": 5.8,
+      "process_cpu_percent": 92.1,
+      "system_ram_used_mib": 15410.10546875,
+      "gpu_util_percent": 4.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1414.265625,
+      "cpu_percent": 8.5,
+      "process_cpu_percent": 93.5,
+      "system_ram_used_mib": 15418.08984375,
+      "gpu_util_percent": 7.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1407.04296875,
+      "cpu_percent": 6.6,
+      "process_cpu_percent": 91.9,
+      "system_ram_used_mib": 15412.828125,
+      "gpu_util_percent": 3.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1407.63671875,
+      "cpu_percent": 7.3,
+      "process_cpu_percent": 96.2,
+      "system_ram_used_mib": 15413.24609375,
+      "gpu_util_percent": 5.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1412.06640625,
+      "cpu_percent": 7.2,
+      "process_cpu_percent": 100.7,
+      "system_ram_used_mib": 15416.1328125,
+      "gpu_util_percent": 5.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1422.5234375,
+      "cpu_percent": 7.5,
+      "process_cpu_percent": 90.1,
+      "system_ram_used_mib": 15429.234375,
+      "gpu_util_percent": 9.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.7890625,
+      "cpu_percent": 9.2,
+      "process_cpu_percent": 86.2,
+      "system_ram_used_mib": 15414.7109375,
+      "gpu_util_percent": 4.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.796875,
+      "cpu_percent": 10.1,
+      "process_cpu_percent": 96.8,
+      "system_ram_used_mib": 15417.0859375,
+      "gpu_util_percent": 13.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.87109375,
+      "cpu_percent": 12.4,
+      "process_cpu_percent": 93.3,
+      "system_ram_used_mib": 15420.03515625,
+      "gpu_util_percent": 20.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.875,
+      "cpu_percent": 12.0,
+      "process_cpu_percent": 94.8,
+      "system_ram_used_mib": 15415.55078125,
+      "gpu_util_percent": 20.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.90234375,
+      "cpu_percent": 9.6,
+      "process_cpu_percent": 97.4,
+      "system_ram_used_mib": 15416.953125,
+      "gpu_util_percent": 20.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1408.83203125,
+      "cpu_percent": 12.4,
+      "process_cpu_percent": 95.0,
+      "system_ram_used_mib": 15416.11328125,
+      "gpu_util_percent": 21.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.0625,
+      "cpu_percent": 9.9,
+      "process_cpu_percent": 99.3,
+      "system_ram_used_mib": 15414.00390625,
+      "gpu_util_percent": 21.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1409.53515625,
+      "cpu_percent": 12.4,
+      "process_cpu_percent": 97.8,
+      "system_ram_used_mib": 15415.12890625,
+      "gpu_util_percent": 24.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mib": 1503.5390625,
+      "cpu_percent": 12.3,
+      "process_cpu_percent": 97.5,
+      "system_ram_used_mib": 15509.85546875,
+      "gpu_util_percent": 24.0,
+      "device_mem_mib": 260.0
+    },
+    {
+      "rss_mib": 1773.59375,
+      "cpu_percent": 7.6,
+      "process_cpu_percent": 96.4,
+      "system_ram_used_mib": 15779.26953125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 302.0
+    },
+    {
+      "rss_mib": 2158.109375,
+      "cpu_percent": 6.3,
+      "process_cpu_percent": 96.4,
+      "system_ram_used_mib": 16161.48828125,
+      "gpu_util_percent": 2.0,
+      "device_mem_mib": 304.0
+    },
+    {
+      "rss_mib": 2386.85546875,
+      "cpu_percent": 9.8,
+      "process_cpu_percent": 99.2,
+      "system_ram_used_mib": 16387.33984375,
+      "gpu_util_percent": 11.0,
+      "device_mem_mib": 308.0
+    },
+    {
+      "rss_mib": 2386.86328125,
+      "cpu_percent": 11.8,
+      "process_cpu_percent": 101.1,
+      "system_ram_used_mib": 16396.24609375,
+      "gpu_util_percent": 22.0,
+      "device_mem_mib": 308.0
+    },
+    {
+      "rss_mib": 2386.86328125,
+      "cpu_percent": 8.3,
+      "process_cpu_percent": 74.4,
+      "system_ram_used_mib": 16392.04296875,
+      "gpu_util_percent": 16.0,
+      "device_mem_mib": 308.0
+    }
+  ]
+}

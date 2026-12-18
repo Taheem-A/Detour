@@ -1,0 +1,3 @@
+name,games,wins,losses,draws,win_rate,score_rate,score_ci_low,score_ci_high,elo,avg_decision_time_ms,nodes_per_second,simulations_per_second,avg_game_length_plies,budget_summary,total_decision_time_s,total_nodes,total_simulations,total_moves
+V4-iter1,2,1,0,1,0.5,0.75,0.1979,0.9733,1000.0,99.831,1033.1,79.6,164.0,"t=5s, sims=8",16.372364,16914,1304,164
+V4-iter2,2,0,1,1,0.0,0.25,0.0267,0.8021,852.8,7.097,22186.0,1690.9,164.0,"t=5s, sims=12",1.163885,25822,1968,164
