@@ -1,7 +1,7 @@
 # Detour — Persistent Engineering Progress Log
 
 ## Current Milestone
-**M3 — Desktop Application (`detour/gui`)** *(M0, M1, M2, M4, M5, M6 Completed & Validated)*
+**M7 — Integration, Profiling, Documentation & Release** *(M0–M6 Completed & Validated)*
 
 *(Execution order note: Building real M4 Benchmarking, M5 Neural/RL, and M6 Exact Solver & V5 Hybrid backends before M3 Desktop GUI so every GUI screen wires directly into live, tested systems with zero stubs.)*
 
