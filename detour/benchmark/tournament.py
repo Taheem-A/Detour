@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import os
 import time
@@ -116,6 +116,10 @@ class AgentBenchmarkSummary:
     simulations_per_second: float
     avg_game_length_plies: float
     budget_summary: str
+    total_decision_time_s: float = 0.0
+    total_nodes: int = 0
+    total_simulations: int = 0
+    total_moves: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -134,6 +138,10 @@ class AgentBenchmarkSummary:
             "simulations_per_second": round(self.simulations_per_second, 1),
             "avg_game_length_plies": round(self.avg_game_length_plies, 2),
             "budget_summary": self.budget_summary,
+            "total_decision_time_s": round(self.total_decision_time_s, 6),
+            "total_nodes": self.total_nodes,
+            "total_simulations": self.total_simulations,
+            "total_moves": self.total_moves,
         }
 
 
@@ -147,7 +155,7 @@ class TournamentResult:
     games_per_pair: int
     base_seed: int
     alternate_sides: bool
-    equal_budget_verified: bool
+    same_configured_budget: bool
     budget_warning: str
     duration_s: float
     cancelled: bool
@@ -155,6 +163,12 @@ class TournamentResult:
     summaries: list[AgentBenchmarkSummary]
     pairwise: list[PairwiseSummary]
     games: list[GameRecord]
+    participants: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def equal_budget_verified(self) -> bool:
+        """Legacy API alias for matching configured ceilings only."""
+        return self.same_configured_budget
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -164,7 +178,10 @@ class TournamentResult:
             "games_per_pair": self.games_per_pair,
             "base_seed": self.base_seed,
             "alternate_sides": self.alternate_sides,
-            "equal_budget_verified": self.equal_budget_verified,
+            "same_configured_budget": self.same_configured_budget,
+            "budget_interpretation": "Configured ceilings may match; actual decision times, nodes and simulations differ and are measured separately.",
+            "score_interval_method": "Approximate Wilson interval with fractional draws (descriptive, not an exact coverage guarantee).",
+            "participants": self.participants,
             "budget_warning": self.budget_warning,
             "duration_s": round(self.duration_s, 4),
             "cancelled": self.cancelled,
@@ -254,10 +271,12 @@ class TournamentRunner:
             p = state.current_player
             agent = agent0 if p == 0 else agent1
             budget = budget0 if p == 0 else budget1
+            decision_start = time.perf_counter()
             dec = agent.select_action(state, budget=budget, cancel_token=cancel_token)
+            decision_elapsed = time.perf_counter() - decision_start
             if dec.cancelled and cancel_token is not None and cancel_token.is_cancelled:
                 return None
-            times[p] += dec.decision_time_s
+            times[p] += decision_elapsed
             moves[p] += 1
             nodes[p] += dec.nodes_explored
             sims[p] += dec.simulations
@@ -295,6 +314,8 @@ class TournamentRunner:
         """Run a full round-robin tournament across all unordered pairs of entries."""
         if len(entries) < 2:
             raise ValueError("Round-robin tournament requires at least 2 participants.")
+        if len({e.name for e in entries}) != len(entries) or any(not e.name.strip() for e in entries):
+            raise ValueError("Participant names must be nonempty and unique.")
         if games_per_pair < 1:
             raise ValueError("games_per_pair must be >= 1.")
 
@@ -308,7 +329,7 @@ class TournamentRunner:
             )
             for e in entries
         }
-        unique_budgets = set(budget_strs.values())
+        unique_budgets = {e.budget if e.budget is not None else self.shared_budget for e in entries}
         equal_budget = len(unique_budgets) == 1
         budget_warning = (
             ""
@@ -519,6 +540,10 @@ class TournamentRunner:
                     simulations_per_second=(s["sims"] / total_t) if total_t > 1e-9 else 0.0,
                     avg_game_length_plies=(s["plies"] / g) if g > 0 else 0.0,
                     budget_summary=budget_strs[name],
+                    total_decision_time_s=total_t,
+                    total_nodes=int(s["nodes"]),
+                    total_simulations=int(s["sims"]),
+                    total_moves=int(s["moves"]),
                 )
             )
 
@@ -531,7 +556,7 @@ class TournamentRunner:
             games_per_pair=games_per_pair,
             base_seed=self.base_seed,
             alternate_sides=self.alternate_sides,
-            equal_budget_verified=equal_budget,
+            same_configured_budget=equal_budget,
             budget_warning=budget_warning,
             duration_s=duration_s,
             cancelled=cancelled,
@@ -539,4 +564,9 @@ class TournamentRunner:
             summaries=summaries,
             pairwise=pairwise_list,
             games=records,
+            participants=[{
+                "name": e.name,
+                "budget": asdict(e.budget or self.shared_budget) if (e.budget or self.shared_budget) is not None else None,
+                "metadata": e.metadata,
+            } for e in entries],
         )

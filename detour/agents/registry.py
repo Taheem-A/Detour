@@ -113,7 +113,7 @@ def create_agent(
     if key in ("v4", "v4_neural_mcts", "neural", "neural_mcts"):
         ckpt = Path(checkpoint_path) if checkpoint_path else None
         if ckpt is not None and not ckpt.exists():
-            ckpt = None
+            raise FileNotFoundError(f"Checkpoint does not exist: {ckpt}")
         return NeuralMCTSAgent(
             board_size=board_size,
             checkpoint_path=ckpt,
@@ -125,7 +125,7 @@ def create_agent(
     if key in ("v5", "v5_hybrid", "hybrid"):
         ckpt = Path(checkpoint_path) if checkpoint_path else None
         if ckpt is not None and not ckpt.exists():
-            ckpt = None
+            raise FileNotFoundError(f"Checkpoint does not exist: {ckpt}")
         db = SolvedPositionDB(solved_db_path) if solved_db_path else None
         return HybridAgent(
             checkpoint_path=ckpt,

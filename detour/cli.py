@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 import json
+import hashlib
 from pathlib import Path
 import signal
 import sys
@@ -181,24 +182,37 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
             max_simulations=args.max_sims if args.max_sims is not None else budget.max_simulations,
         )
 
-    db_path = paths.solved_db_dir / "solved_positions.sqlite"
     spec_map = {s.agent_id: s.display_name for s in AGENT_CATALOG}
-    entries = [
-        AgentEntry(
-            name=spec_map.get(aid, aid),
-            factory=(
-                lambda seed, _aid=aid: create_agent(
-                    _aid,
-                    board_size=cfg.board_size,
-                    seed=seed,
-                    checkpoint_path=args.checkpoint,
-                    solved_db_path=db_path,
-                    device=args.device,
-                )
-            ),
-        )
+    neural_ids = {s.agent_id for s in AGENT_CATALOG if s.uses_checkpoint}
+    participant_specs = args.participant or [
+        (spec_map.get(aid, aid), aid, (args.checkpoint or "-") if aid in neural_ids else "-", "shared")
         for aid in args.agents
     ]
+    entries = []
+    for name, aid, checkpoint, budget_name in participant_specs:
+        ckpt = None if checkpoint == "-" else Path(checkpoint).resolve()
+        if ckpt is not None and not ckpt.is_file():
+            raise ValueError(f"Checkpoint does not exist: {ckpt}")
+        if budget_name == "shared":
+            participant_budget = budget
+        elif budget_name in DIFFICULTY_BUDGETS:
+            participant_budget = DIFFICULTY_BUDGETS[budget_name]
+        else:
+            participant_budget = SearchBudget(**json.loads(budget_name))
+        metadata = {"agent_id": aid, "device": args.device,
+                    "checkpoint": str(ckpt) if ckpt else None}
+        if ckpt is not None:
+            with ckpt.open("rb") as file:
+                metadata["checkpoint_sha256"] = hashlib.file_digest(file, "sha256").hexdigest()
+        entries.append(AgentEntry(
+            name=name,
+            factory=lambda seed, _aid=aid, _ckpt=ckpt: create_agent(
+                _aid, board_size=cfg.board_size, seed=seed,
+                checkpoint_path=_ckpt, solved_db_path=None, device=args.device,
+            ),
+            budget=participant_budget,
+            metadata=metadata,
+        ))
 
     runner = TournamentRunner(
         cfg,
@@ -232,6 +246,7 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
             f"{ci:>14} {s.avg_decision_time_ms:>8.1f} {s.avg_game_length_plies:>6.1f}"
         )
 
+    print("Configured ceilings may match; actual measured expenditure varies by engine.")
     if args.export_stem:
         stem = Path(args.export_stem)
         if not stem.is_absolute():
@@ -386,6 +401,8 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=["v0_random", "v1_heuristic", "v2_minimax", "v3_mcts"],
     )
+    p_bench.add_argument("--participant", nargs=4, action="append", metavar=("NAME", "AGENT", "CHECKPOINT", "BUDGET"),
+                         help="Repeat for each participant; checkpoint - for none, budget shared/preset/JSON object.")
     p_bench.add_argument("--board-size", type=int, default=5)
     p_bench.add_argument("--walls", type=int, default=4)
     p_bench.add_argument("--max-plies", type=int, default=80)
