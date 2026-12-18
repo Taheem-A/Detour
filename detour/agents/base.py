@@ -5,9 +5,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-import threading
 from typing import Any
 
+from detour.cancel import CancelToken
 from detour.engine import Action, GameState
 
 
@@ -42,23 +42,6 @@ class ProofStatus(Enum):
             ProofStatus.RANDOM: "Random",
         }
         return labels[self]
-
-
-class CancelToken:
-    """Thread-safe cooperative cancellation token for search, solving, and training."""
-
-    def __init__(self) -> None:
-        self._event = threading.Event()
-
-    def cancel(self) -> None:
-        self._event.set()
-
-    def reset(self) -> None:
-        self._event.clear()
-
-    @property
-    def is_cancelled(self) -> bool:
-        return self._event.is_set()
 
 
 @dataclass(frozen=True)
