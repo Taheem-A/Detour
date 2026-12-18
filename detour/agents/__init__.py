@@ -17,6 +17,7 @@ from detour.agents.v1_heuristic import (
 )
 from detour.agents.v2_minimax import MinimaxAgent
 from detour.agents.v3_mcts import MCTSAgent
+from detour.agents.v4_neural_mcts import NeuralMCTSAgent
 
 __all__ = [
     "Agent",
@@ -29,6 +30,7 @@ __all__ = [
     "HeuristicWeights",
     "MCTSAgent",
     "MinimaxAgent",
+    "NeuralMCTSAgent",
     "ProofStatus",
     "RandomAgent",
     "SearchBudget",
