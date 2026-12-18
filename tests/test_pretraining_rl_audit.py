@@ -78,7 +78,15 @@ def test_generation_resume_best_metadata_scheduler_and_cancel(tmp_path, monkeypa
         first_buffer_size = len(trainer.replay_buffer)
         first_lr = trainer.optimizer.param_groups[0]['lr']
         trainer2 = SelfPlayTrainer(config, first.run_dir, resume_from=first.latest_checkpoint)
-        trainer2.run(additional_iterations=1)
+        gradient_cancel = CancelToken()
+        original_epoch = trainer2._train_epoch
+        def cancel_during_gradient(steps, cancel):
+            gradient_cancel.cancel()
+            return original_epoch(steps, cancel)
+        monkeypatch.setattr(trainer2, '_train_epoch', cancel_during_gradient)
+        completed = trainer2.run(additional_iterations=1, cancel_token=gradient_cancel)
+        assert completed.interrupted and completed.iterations_completed == 2
+        assert completed.total_train_steps == 2
         assert trainer2.optimizer.param_groups[0]['lr'] == first_lr == config.min_learning_rate
         assert len(trainer2.replay_buffer) > first_buffer_size
         fork = SelfPlayTrainer(config, first.run_dir, resume_from=first.run_dir / 'iter_0001.pt')

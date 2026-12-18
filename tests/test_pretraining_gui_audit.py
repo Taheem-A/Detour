@@ -108,3 +108,44 @@ def test_gui_benchmark_export_and_training_cancel_shutdown(tmp_path):
         assert inspect_checkpoint(latest).iteration == 0
     finally:
         app.shutdown()
+
+
+def test_gui_selects_two_distinct_checkpoints_and_runs_v4_match(tmp_path, monkeypatch):
+    import torch
+    from detour.agents.base import SearchBudget
+    from detour.engine import GameConfig
+    from detour.neural.checkpoint import CheckpointMetadata, save_checkpoint
+    from detour.neural.network import DetourResNet, NetworkConfig
+    from detour.gui.screens import benchmark_screen
+    paths = WorkspacePaths(root=tmp_path)
+    paths.ensure_dirs()
+    config = GameConfig(4, 0, 40)
+    net = NetworkConfig.from_preset('tiny', 4)
+    checkpoints = []
+    for i in range(2):
+        torch.manual_seed(i)
+        path = paths.checkpoints_dir / f'model_{i}.pt'
+        save_checkpoint(path, DetourResNet(net), CheckpointMetadata(net, config))
+        checkpoints.append(path)
+    monkeypatch.setitem(benchmark_screen.DIFFICULTY_BUDGETS, 'fast', SearchBudget(max_simulations=2, time_limit_s=1))
+    old_threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    app = DetourApp(paths=paths, initial_screen='benchmarks')
+    try:
+        app.settings.preferred_device = 'cpu'
+        bench = app.screens['benchmarks']
+        bench.sel_board.set_value('4')
+        bench.sel_walls.set_value('0')
+        bench.sel_games.set_value('2')
+        for aid, toggle in bench.agent_toggles:
+            toggle.value = aid == 'v4_neural_mcts'
+        bench.sel_ckpt.set_value(str(checkpoints[0]))
+        bench.sel_compare.set_value(str(checkpoints[1]))
+        bench._start_benchmark()
+        pump_until(app, lambda: bench.last_result is not None, timeout=20)
+        assert len(bench.last_result.games) == 2
+        assert len(bench.last_result.participants) == 2
+        assert {e['metadata']['checkpoint'] for e in bench.last_result.participants} == {str(p) for p in checkpoints}
+    finally:
+        app.shutdown()
+        torch.set_num_threads(old_threads)
