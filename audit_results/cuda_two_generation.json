@@ -1,0 +1,603 @@
+{
+  "config": {
+    "profile_name": "short_experiment",
+    "board_size": 7,
+    "walls_per_player": 8,
+    "max_plies": 200,
+    "architecture_preset": "compact",
+    "iterations": 2,
+    "games_per_iteration": 4,
+    "mcts_simulations": 16,
+    "c_puct": 1.5,
+    "dirichlet_alpha": 0.3,
+    "dirichlet_epsilon": 0.25,
+    "temp_threshold_ply": 14,
+    "self_play_batch_games": 4,
+    "self_play_workers": 1,
+    "replay_buffer_capacity": 3000,
+    "batch_size": 64,
+    "train_steps_per_iteration": 12,
+    "learning_rate": 0.001,
+    "min_learning_rate": 0.0001,
+    "weight_decay": 0.0001,
+    "value_loss_weight": 1.0,
+    "grad_clip_norm": 2.0,
+    "use_amp": true,
+    "augment_symmetry": true,
+    "eval_interval": 1,
+    "eval_games": 2,
+    "eval_simulations": 8,
+    "eval_opponent": "v0_random",
+    "device": "cuda",
+    "seed": 20261218,
+    "run_name": "short_experiment"
+  },
+  "metrics": [
+    {
+      "iteration": 1,
+      "games_this_iter": 4,
+      "total_games": 4,
+      "total_train_steps": 12,
+      "buffer_size": 382,
+      "policy_loss": 1.62124,
+      "value_loss": 0.22696,
+      "total_loss": 1.8482,
+      "self_play_draw_rate": 0.25,
+      "self_play_avg_plies": 95.5,
+      "self_play_s": 20.396,
+      "train_s": 1.441,
+      "gradient_updates": 12,
+      "iter_s": 22.537,
+      "samples_per_sec": 18.7,
+      "learning_rate": 0.00055,
+      "device": "cuda",
+      "amp_dtype": "bfloat16",
+      "cpu_percent": 9.0,
+      "ram_percent": 50.8,
+      "gpu_mem_mb": 68.9,
+      "eval_opponent": "v0_random",
+      "eval_win_rate": 0.0,
+      "eval_draw_rate": 0.0,
+      "eval_score_rate": 0.0
+    },
+    {
+      "iteration": 2,
+      "games_this_iter": 4,
+      "total_games": 8,
+      "total_train_steps": 24,
+      "buffer_size": 743,
+      "policy_loss": 1.66744,
+      "value_loss": 0.385,
+      "total_loss": 2.05244,
+      "self_play_draw_rate": 0.0,
+      "self_play_avg_plies": 90.25,
+      "self_play_s": 3.382,
+      "train_s": 0.098,
+      "gradient_updates": 12,
+      "iter_s": 4.438,
+      "samples_per_sec": 106.7,
+      "learning_rate": 0.0001,
+      "device": "cuda",
+      "amp_dtype": "bfloat16",
+      "cpu_percent": 12.3,
+      "ram_percent": 50.8,
+      "gpu_mem_mb": 77.4,
+      "eval_opponent": "v0_random",
+      "eval_win_rate": 0.0,
+      "eval_draw_rate": 1.0,
+      "eval_score_rate": 0.5
+    }
+  ],
+  "parameter_update": true,
+  "interrupted_and_resumed": true,
+  "samples_valid": true,
+  "checkpoint_match": {
+    "title": "V4-iter1 vs V4-iter2",
+    "created_utc": "2026-12-18T06:59:29.543893+00:00",
+    "game_config": {
+      "board_size": 7,
+      "walls_per_player": 8,
+      "max_plies": 200,
+      "starting_player": 0
+    },
+    "games_per_pair": 2,
+    "base_seed": 321,
+    "alternate_sides": true,
+    "equal_budget_verified": true,
+    "budget_warning": "",
+    "duration_s": 1.3907,
+    "cancelled": false,
+    "resource_usage": {
+      "process_rss_mb": 2231.55,
+      "system_cpu_percent": 17.3,
+      "system_ram_percent": 50.8,
+      "gpu_name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+      "gpu_mem_allocated_mb": 77.4
+    },
+    "summaries": [
+      {
+        "name": "V4-iter1",
+        "games": 2,
+        "wins": 1,
+        "losses": 0,
+        "draws": 1,
+        "win_rate": 0.5,
+        "score_rate": 0.75,
+        "score_ci_low": 0.1979,
+        "score_ci_high": 0.9733,
+        "elo": 1147.2,
+        "avg_decision_time_ms": 4.138,
+        "nodes_per_second": 29342.3,
+        "simulations_per_second": 1933.5,
+        "avg_game_length_plies": 155.0,
+        "budget_summary": "t=3s, sims=8"
+      },
+      {
+        "name": "V4-iter2",
+        "games": 2,
+        "wins": 0,
+        "losses": 1,
+        "draws": 1,
+        "win_rate": 0.0,
+        "score_rate": 0.25,
+        "score_ci_low": 0.0267,
+        "score_ci_high": 0.8021,
+        "elo": 1000.0,
+        "avg_decision_time_ms": 4.132,
+        "nodes_per_second": 29716.6,
+        "simulations_per_second": 1936.0,
+        "avg_game_length_plies": 155.0,
+        "budget_summary": "t=3s, sims=8"
+      }
+    ],
+    "pairwise": [
+      {
+        "agent_a": "V4-iter1",
+        "agent_b": "V4-iter2",
+        "games": 2,
+        "wins_a": 1,
+        "losses_a": 0,
+        "draws": 1,
+        "score_rate_a": 0.75,
+        "ci_low_a": 0.1979,
+        "ci_high_a": 0.9733,
+        "avg_plies": 155.0
+      }
+    ],
+    "games": [
+      {
+        "game_index": 0,
+        "player0_name": "V4-iter1",
+        "player1_name": "V4-iter2",
+        "seed": 321,
+        "outcome": "DRAW",
+        "terminal_reason": "MAX_PLIES_REACHED",
+        "plies": 200,
+        "duration_s": 0.894376,
+        "p0_total_time_s": 0.414995,
+        "p1_total_time_s": 0.41619,
+        "p0_moves": 100,
+        "p1_moves": 100,
+        "p0_nodes": 10481,
+        "p1_nodes": 10820,
+        "p0_simulations": 800,
+        "p1_simulations": 800
+      },
+      {
+        "game_index": 1,
+        "player0_name": "V4-iter2",
+        "player1_name": "V4-iter1",
+        "seed": 322,
+        "outcome": "WIN_P1",
+        "terminal_reason": "GOAL_REACHED",
+        "plies": 110,
+        "duration_s": 0.495752,
+        "p0_total_time_s": 0.224294,
+        "p1_total_time_s": 0.226331,
+        "p0_moves": 55,
+        "p1_moves": 55,
+        "p0_nodes": 8213,
+        "p1_nodes": 8337,
+        "p0_simulations": 440,
+        "p1_simulations": 440
+      }
+    ]
+  },
+  "peak_torch_allocated_mib": 86.830078125,
+  "peak_torch_reserved_mib": 108.0,
+  "storage_bytes": 15474409,
+  "resource_samples": [
+    {
+      "rss_mb": 555.11328125,
+      "cpu_percent": 0.0,
+      "process_cpu_percent": 0.0,
+      "ram_used_mb": 14660.24609375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 140.0
+    },
+    {
+      "rss_mb": 686.74609375,
+      "cpu_percent": 10.7,
+      "process_cpu_percent": 83.0,
+      "ram_used_mb": 14804.31640625,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 140.0
+    },
+    {
+      "rss_mb": 710.48828125,
+      "cpu_percent": 8.6,
+      "process_cpu_percent": 84.6,
+      "ram_used_mb": 14848.234375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 140.0
+    },
+    {
+      "rss_mb": 738.4296875,
+      "cpu_percent": 7.4,
+      "process_cpu_percent": 99.0,
+      "ram_used_mb": 14852.26953125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 142.0
+    },
+    {
+      "rss_mb": 824.46875,
+      "cpu_percent": 8.5,
+      "process_cpu_percent": 115.9,
+      "ram_used_mb": 14938.46875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 142.0
+    },
+    {
+      "rss_mb": 834.7265625,
+      "cpu_percent": 6.2,
+      "process_cpu_percent": 101.0,
+      "ram_used_mb": 14943.19921875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 865.3984375,
+      "cpu_percent": 9.6,
+      "process_cpu_percent": 100.8,
+      "ram_used_mb": 14974.5859375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 872.59765625,
+      "cpu_percent": 7.0,
+      "process_cpu_percent": 98.6,
+      "ram_used_mb": 14980.25,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 875.08984375,
+      "cpu_percent": 7.4,
+      "process_cpu_percent": 100.7,
+      "ram_used_mb": 14976.64453125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 907.79296875,
+      "cpu_percent": 6.1,
+      "process_cpu_percent": 98.3,
+      "ram_used_mb": 15009.34375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 912.2265625,
+      "cpu_percent": 6.4,
+      "process_cpu_percent": 103.5,
+      "ram_used_mb": 15018.578125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 946.04296875,
+      "cpu_percent": 6.8,
+      "process_cpu_percent": 99.5,
+      "ram_used_mb": 15059.75390625,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 951.10546875,
+      "cpu_percent": 9.2,
+      "process_cpu_percent": 101.8,
+      "ram_used_mb": 15075.9140625,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 953.046875,
+      "cpu_percent": 5.1,
+      "process_cpu_percent": 98.2,
+      "ram_used_mb": 15081.46484375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 178.0
+    },
+    {
+      "rss_mb": 975.46484375,
+      "cpu_percent": 7.6,
+      "process_cpu_percent": 98.3,
+      "ram_used_mb": 15097.51171875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 198.0
+    },
+    {
+      "rss_mb": 980.67578125,
+      "cpu_percent": 7.6,
+      "process_cpu_percent": 94.0,
+      "ram_used_mb": 15104.15625,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 198.0
+    },
+    {
+      "rss_mb": 975.8671875,
+      "cpu_percent": 7.3,
+      "process_cpu_percent": 100.2,
+      "ram_used_mb": 15100.10546875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 198.0
+    },
+    {
+      "rss_mb": 1049.546875,
+      "cpu_percent": 7.2,
+      "process_cpu_percent": 94.1,
+      "ram_used_mb": 15164.68359375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1060.61328125,
+      "cpu_percent": 5.7,
+      "process_cpu_percent": 101.8,
+      "ram_used_mb": 15178.21875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1084.69921875,
+      "cpu_percent": 8.1,
+      "process_cpu_percent": 98.9,
+      "ram_used_mb": 15201.25,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1094.33984375,
+      "cpu_percent": 5.1,
+      "process_cpu_percent": 101.0,
+      "ram_used_mb": 15211.5546875,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1122.69921875,
+      "cpu_percent": 9.5,
+      "process_cpu_percent": 100.3,
+      "ram_used_mb": 15249.05078125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1119.09375,
+      "cpu_percent": 6.2,
+      "process_cpu_percent": 99.9,
+      "ram_used_mb": 15247.59765625,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1122.96484375,
+      "cpu_percent": 6.0,
+      "process_cpu_percent": 99.0,
+      "ram_used_mb": 15243.51953125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1215.48828125,
+      "cpu_percent": 6.2,
+      "process_cpu_percent": 98.9,
+      "ram_used_mb": 15341.45703125,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1270.68359375,
+      "cpu_percent": 7.3,
+      "process_cpu_percent": 97.7,
+      "ram_used_mb": 15400.12890625,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1274.6640625,
+      "cpu_percent": 7.2,
+      "process_cpu_percent": 101.3,
+      "ram_used_mb": 15406.77734375,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1305.6640625,
+      "cpu_percent": 15.1,
+      "process_cpu_percent": 105.9,
+      "ram_used_mb": 15481.97265625,
+      "gpu_util_percent": 2.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1361.88671875,
+      "cpu_percent": 8.8,
+      "process_cpu_percent": 96.2,
+      "ram_used_mb": 15486.8515625,
+      "gpu_util_percent": 2.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1391.6171875,
+      "cpu_percent": 11.2,
+      "process_cpu_percent": 101.1,
+      "ram_used_mb": 15509.0390625,
+      "gpu_util_percent": 10.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1376.67578125,
+      "cpu_percent": 10.8,
+      "process_cpu_percent": 98.3,
+      "ram_used_mb": 15504.78125,
+      "gpu_util_percent": 10.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1377.875,
+      "cpu_percent": 12.4,
+      "process_cpu_percent": 96.6,
+      "ram_used_mb": 15502.39453125,
+      "gpu_util_percent": 26.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1378.234375,
+      "cpu_percent": 14.5,
+      "process_cpu_percent": 92.0,
+      "ram_used_mb": 15510.42578125,
+      "gpu_util_percent": 21.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1378.73828125,
+      "cpu_percent": 11.4,
+      "process_cpu_percent": 99.4,
+      "ram_used_mb": 15511.98828125,
+      "gpu_util_percent": 25.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1378.82421875,
+      "cpu_percent": 12.9,
+      "process_cpu_percent": 97.0,
+      "ram_used_mb": 15506.67578125,
+      "gpu_util_percent": 25.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1378.82421875,
+      "cpu_percent": 14.9,
+      "process_cpu_percent": 98.4,
+      "ram_used_mb": 15527.09765625,
+      "gpu_util_percent": 23.0,
+      "device_mem_mib": 238.0
+    },
+    {
+      "rss_mb": 1378.82421875,
+      "cpu_percent": 17.1,
+      "process_cpu_percent": 96.7,
+      "ram_used_mb": 15521.6015625,
+      "gpu_util_percent": 21.0,
+      "device_mem_mib": 246.0
+    },
+    {
+      "rss_mb": 1767.9921875,
+      "cpu_percent": 9.4,
+      "process_cpu_percent": 95.5,
+      "ram_used_mb": 15916.5,
+      "gpu_util_percent": 0.0,
+      "device_mem_mib": 288.0
+    },
+    {
+      "rss_mb": 2158.8828125,
+      "cpu_percent": 7.8,
+      "process_cpu_percent": 101.7,
+      "ram_used_mb": 16290.0234375,
+      "gpu_util_percent": 1.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2216.22265625,
+      "cpu_percent": 12.7,
+      "process_cpu_percent": 94.3,
+      "ram_used_mb": 16335.234375,
+      "gpu_util_percent": 24.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2223.390625,
+      "cpu_percent": 8.7,
+      "process_cpu_percent": 89.8,
+      "ram_used_mb": 16362.703125,
+      "gpu_util_percent": 4.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2232.4296875,
+      "cpu_percent": 9.4,
+      "process_cpu_percent": 86.4,
+      "ram_used_mb": 16379.8515625,
+      "gpu_util_percent": 13.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2233.38671875,
+      "cpu_percent": 10.2,
+      "process_cpu_percent": 75.5,
+      "ram_used_mb": 16360.6796875,
+      "gpu_util_percent": 12.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2233.38671875,
+      "cpu_percent": 11.4,
+      "process_cpu_percent": 81.6,
+      "ram_used_mb": 16365.8203125,
+      "gpu_util_percent": 28.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2233.3984375,
+      "cpu_percent": 17.0,
+      "process_cpu_percent": 96.3,
+      "ram_used_mb": 16411.96484375,
+      "gpu_util_percent": 29.0,
+      "device_mem_mib": 294.0
+    },
+    {
+      "rss_mb": 2234.31640625,
+      "cpu_percent": 16.7,
+      "process_cpu_percent": 109.5,
+      "ram_used_mb": 16384.0,
+      "gpu_util_percent": 20.0,
+      "device_mem_mib": 304.0
+    },
+    {
+      "rss_mb": 2234.33203125,
+      "cpu_percent": 12.1,
+      "process_cpu_percent": 92.6,
+      "ram_used_mb": 16388.703125,
+      "gpu_util_percent": 31.0,
+      "device_mem_mib": 304.0
+    },
+    {
+      "rss_mb": 2234.36328125,
+      "cpu_percent": 10.9,
+      "process_cpu_percent": 99.3,
+      "ram_used_mb": 16368.33984375,
+      "gpu_util_percent": 13.0,
+      "device_mem_mib": 304.0
+    },
+    {
+      "rss_mb": 2229.9921875,
+      "cpu_percent": 16.2,
+      "process_cpu_percent": 99.7,
+      "ram_used_mb": 16364.91796875,
+      "gpu_util_percent": 30.0,
+      "device_mem_mib": 304.0
+    }
+  ]
+}

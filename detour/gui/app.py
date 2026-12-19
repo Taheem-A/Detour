@@ -16,6 +16,7 @@ from detour.gui.screens import (
     TrainScreen,
 )
 from detour.gui.theme import FontManager
+from detour.gui.workers import AsyncJob
 
 
 class DetourApp:
@@ -85,8 +86,14 @@ class DetourApp:
         pygame.display.flip()
 
     def shutdown(self) -> None:
+        jobs = []
         for scr in self.screens.values():
             scr.on_leave()
+            jobs.extend(job for job in vars(scr).values() if isinstance(job, AsyncJob))
+        for job in jobs:
+            job.cancel()
+        for job in jobs:
+            job.wait()
         pygame.quit()
 
     def run(self) -> None:

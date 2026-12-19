@@ -6,9 +6,13 @@ Detour is a locally executable abstract strategy game and experimental AI resear
 
 ---
 
+## Independent pre-training audit
+
+The baseline and audit branch are described in [AUDIT.md](AUDIT.md). See [DEFECTS.md](DEFECTS.md) for the confirmed defects and [VALIDATION.md](VALIDATION.md) for independent checks. Measured benchmark and CUDA training results are in [BENCHMARKS.md](BENCHMARKS.md), with a conditional sustained-training recommendation in [TRAINING_READINESS.md](TRAINING_READINESS.md).
+
 ## Key Capabilities
 
-- **Authoritative Headless Engine (`detour/engine`)**: Pure Python stdlib (zero pygame/torch/numpy dependencies), configurable $N \times N$ boards (odd & even, default $7 \times 7$), single-edge walls (default 8/player), 6-op bitboard BFS, exact shortest-path edge filtering (~66,800 plies/s), 64-bit horizon-aware Zobrist hashing, exact $D_2$ symmetries, JSON serialization, and replays.
+- **Authoritative Headless Engine (`detour/engine`)**: Pure Python stdlib (zero pygame/torch/numpy dependencies), configurable $N \times N$ boards (odd & even, default $7 \times 7$), single-edge walls (default 8/player), 6-op bitboard BFS, exact shortest-path edge filtering (44,853 plies/s in the audit Settings profiler), 64-bit horizon-aware Zobrist hashing, exact $D_2$ symmetries, JSON serialization, and replays.
 - **Six Selectable AI Tiers (`detour/agents`)**:
   - **V0 — Random**: Seeded uniform legal baseline.
   - **V1 — Heuristic**: Interpretable graph-theoretic evaluator (shortest path, walls, redundancy, cut-edge bottlenecks, mobility, horizon reachability).
@@ -16,8 +20,8 @@ Detour is a locally executable abstract strategy game and experimental AI resear
   - **V3 — MCTS**: Conventional UCT tree search with alternating-player backpropagation and configurable rollout strategies.
   - **V4 — Neural MCTS**: AlphaZero-style PUCT MCTS guided by `DetourResNet` with virtual-loss batched evaluation and explicit untrained-model disclosure.
   - **V5 — Hybrid**: Dynamic multi-tier agent prioritizing `SolvedPositionDB` & tractable live `ExactSolver` proofs before falling back to trained Neural PUCT or Alpha-Beta ID.
-- **Local Self-Play Reinforcement Learning (`detour/neural`)**: 12-channel spatial encoding, `DetourResNet` (`tiny`/`compact`/`standard`/`large`), lockstep batched GPU self-play + Windows spawn-safe CPU multiprocessing, 4× $D_2$ symmetry replay buffer, CUDA BF16/FP16 AMP training with automatic CPU fallback, safe interruption, and seamless checkpoint + optimizer + buffer resumption.
-- **Independent Exact Mathematical Solver (`detour/solver`)**: Sound exact solver proving `EXACT_WIN`, `EXACT_LOSS`, `EXACT_DRAW`, or `UNKNOWN` (never guesses), with $D_2$ symmetry reduction, exact Distance-To-Win (DTW), persistent SQLite database, and 100% cross-validation against an independent unpruned reference solver.
+- **Local Self-Play Reinforcement Learning (`detour/neural`)**: 12-channel spatial encoding, `DetourResNet` (`tiny`/`compact`/`standard`/`large`), lockstep batched GPU self-play + Windows spawn-safe CPU multiprocessing, 4× $D_2$ symmetry replay buffer, CUDA BF16/FP16 AMP training with automatic CPU fallback, safe interruption, and generation-matched checkpoint, optimizer, scheduler and buffer resumption.
+- **Independent Exact Mathematical Solver (`detour/solver`)**: Sound exact solver proving `EXACT_WIN`, `EXACT_LOSS`, `EXACT_DRAW`, or `UNKNOWN` (never guesses), with $D_2$ symmetry reduction, exact Distance-To-Win (DTW), persistent SQLite database, and independent finite-domain validation against an unpruned reference solver.
 - **Benchmarking & Profiling (`detour/benchmark`)**: Reproducible round-robin & head-to-head tournaments with alternating sides, Wilson 95% confidence intervals, regularized Bradley-Terry Elo estimates, CSV/JSON exports, and empirical CPU vs GPU inference profiling.
 - **Desktop Studio (`detour/gui`)**: 60 FPS minimalist dark-slate `pygame-ce` interface with 6 full screens (*Main Menu*, *Play*, *Spectate*, *Analyze & Solve*, *Train Studio*, *Benchmarks*, *Settings*) and non-blocking background workers.
 

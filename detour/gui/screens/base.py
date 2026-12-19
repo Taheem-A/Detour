@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 import pygame
 
-from detour.gui.theme import PALETTE, FontManager, draw_rounded_panel
+from detour.gui.theme import PALETTE, FontManager, draw_rounded_panel, render_text_clipped
 from detour.gui.widgets import Button
 
 if TYPE_CHECKING:
@@ -74,13 +74,15 @@ class Screen(ABC):
             btn.active = (sid == self.screen_id)
             btn.draw(surface, fonts)
 
-        # Right-aligned hardware status chip
-        hw_txt = self.app.hardware_badge_text
+        # Keep every navigation button visible at the minimum window width.
         hf = fonts.get(11, mono=True)
-        hs = hf.render(hw_txt, True, PALETTE.text_muted)
-        chip = pygame.Rect(w - hs.get_width() - 28, 16, hs.get_width() + 16, 24)
-        draw_rounded_panel(surface, chip, fill=PALETTE.surface_alt, border=PALETTE.border, radius=12)
-        surface.blit(hs, (chip.x + 8, chip.y + 4))
+        available = w - self._nav_buttons[-1][1].rect.right - 24
+        if available >= 52:
+            chip_width = min(available, hf.size(self.app.hardware_badge_text)[0] + 16)
+            chip = pygame.Rect(w - chip_width - 12, 16, chip_width, 24)
+            draw_rounded_panel(surface, chip, fill=PALETTE.surface_alt, border=PALETTE.border, radius=12)
+            render_text_clipped(surface, hf, self.app.hardware_badge_text, PALETTE.text_muted,
+                                (chip.x + 8, chip.y + 4), chip.width - 16)
 
     def handle_header_event(self, event: pygame.event.Event) -> bool:
         for sid, btn in self._nav_buttons:

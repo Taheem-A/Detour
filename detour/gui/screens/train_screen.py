@@ -393,7 +393,7 @@ class TrainScreen(Screen):
             surface,
             fonts,
             self._loss_chart,
-            "Training Losses (Cross-Entropy Policy & MSE Value)",
+            "Training Losses",
             [
                 ("Policy Loss", p_losses, PALETTE.p0),
                 ("Value Loss", v_losses, PALETTE.p1),
@@ -407,7 +407,7 @@ class TrainScreen(Screen):
             surface,
             fonts,
             self._eval_chart,
-            "Evaluation Win Rate & Self-Play Draw Rate",
+            "Evaluation & Self-Play",
             [
                 ("Eval Win Rate", eval_wr, PALETTE.success),
                 ("Draw Rate", draw_r, PALETTE.warning),

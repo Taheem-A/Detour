@@ -13,13 +13,13 @@
 1. Unproven results are **never** rounded or guessed into `EXACT_*` outcomes and are **never** written to `SolvedPositionDB`.
 2. Exact $D_2$ symmetry canonicalization reduces state space up to 4x while preserving exact horizon and optimal action mappings.
 3. Horizon-draw early pruning activates **only** when `NO_LEGAL_ACTIONS` immobilization is provably impossible (`board_size >= 3`, zero placed walls, zero remaining walls — every vertex has graph degree $\ge 2$).
-4. Verified 100% against an independent unpruned, uncached brute-force minimax reference solver (`detour/solver/reference_solver.py`) across 14 small configurations in `tests/test_exact_solver.py`.
+4. Validated against the original independent unpruned reference solver and the additional WDL/witness/DTW oracle in `tests/test_pretraining_solver_audit.py`; see [VALIDATION.md](../VALIDATION.md) for exact finite domains.
 
 ---
 
-## 2. Empirically Proven Small-Board Configurations
+## 2. Original implementation small-board results (historical)
 
-All results below were computed and verified directly on this workstation by `ExactSolver(use_symmetry=True)`:
+The following baseline results predate the cache audit. Recompute under the corrected solver before citing them as current evidence.
 
 | Board | Walls / Player | Max Plies | Exact Opening Outcome (P1) | Optimal Opening | Exact DTW | Nodes Explored | Solve Time |
 |---|---|---|---|---|---|---|---|
@@ -53,3 +53,7 @@ All results below were computed and verified directly on this workstation by `Ex
 ```
 
 Or open the **Analyze & Solve** screen inside the desktop GUI to edit boards interactively and inspect exact proofs alongside V1–V5 evaluations.
+
+## 4. Persistent proof database compatibility
+
+The corrected solver uses configuration-aware canonical keys, including board size and remaining horizon. WDL and DTW memo entries remain independent. When a database record contains a DTW-optimal witness, a WDL-only calculation cannot replace the witness and keep the old distance. Existing `solved_positions` rows are left intact for forensic inspection, but ignored by the `solved_positions_v2` table. Re-solve prior positions to repopulate current proofs. There is no destructive migration.

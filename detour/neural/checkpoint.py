@@ -30,6 +30,7 @@ class CheckpointMetadata:
     )
     metrics_history: list[dict[str, Any]] = field(default_factory=list)
     notes: str = ""
+    replay_generation: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -44,6 +45,7 @@ class CheckpointMetadata:
             "created_utc": self.created_utc,
             "metrics_history": self.metrics_history,
             "notes": self.notes,
+            "replay_generation": self.replay_generation,
         }
 
     @classmethod
@@ -60,6 +62,7 @@ class CheckpointMetadata:
             created_utc=str(data.get("created_utc", "")),
             metrics_history=list(data.get("metrics_history", [])),
             notes=str(data.get("notes", "")),
+            replay_generation=data.get("replay_generation"),
         )
 
 
@@ -70,16 +73,18 @@ def save_checkpoint(
     *,
     optimizer: torch.optim.Optimizer | None = None,
     scheduler: Any | None = None,
+    scaler: Any | None = None,
 ) -> Path:
     """Save a complete resumable checkpoint safely via atomic temp-file replacement."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
-        "format_version": 1,
+        "format_version": 2,
         "metadata": metadata.to_dict(),
         "model_state_dict": model.state_dict(),
         "optimizer_state_dict": optimizer.state_dict() if optimizer is not None else None,
         "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
+        "scaler_state_dict": scaler.state_dict() if scaler is not None else None,
     }
     tmp_path = target.with_suffix(target.suffix + ".tmp")
     torch.save(payload, tmp_path)
@@ -98,7 +103,9 @@ def load_checkpoint(
         if isinstance(device, torch.device)
         else resolve_torch_device(device)
     )
-    payload = torch.load(Path(path), map_location=dev, weights_only=False)
+    payload = torch.load(Path(path), map_location=dev, weights_only=True)
+    if payload.get("format_version") not in (1, 2):
+        raise ValueError("Unsupported checkpoint format version.")
     meta = CheckpointMetadata.from_dict(payload["metadata"])
     model = DetourResNet(meta.network_config).to(dev)
     model.load_state_dict(payload["model_state_dict"])
@@ -108,7 +115,9 @@ def load_checkpoint(
 
 def inspect_checkpoint(path: str | Path) -> CheckpointMetadata:
     """Read checkpoint metadata on CPU without initializing CUDA."""
-    payload = torch.load(Path(path), map_location="cpu", weights_only=False)
+    payload = torch.load(Path(path), map_location="cpu", weights_only=True)
+    if payload.get("format_version") not in (1, 2):
+        raise ValueError("Unsupported checkpoint format version.")
     return CheckpointMetadata.from_dict(payload["metadata"])
 
 

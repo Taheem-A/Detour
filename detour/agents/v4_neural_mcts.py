@@ -132,7 +132,13 @@ class NeuralMCTSAgent(Agent):
             self.is_trained = meta.is_trained
         else:
             cfg = NetworkConfig.from_preset(architecture_preset, board_size=board_size)
-            self.model = DetourResNet(cfg).to(self.device).eval()
+            if seed is None:
+                self.model = DetourResNet(cfg).to(self.device).eval()
+            else:
+                # Initialize reproducibly without mutating the caller's Torch RNG.
+                with torch.random.fork_rng(devices=[]):
+                    torch.random.default_generator.manual_seed(seed)
+                    self.model = DetourResNet(cfg).to(self.device).eval()
             self.is_trained = False
 
         self.c_puct = c_puct
@@ -227,12 +233,28 @@ class NeuralMCTSAgent(Agent):
             else self.default_time_limit_s
         )
         deadline = (t0 + time_limit) if time_limit is not None else None
+        max_nodes = budget.max_nodes if budget is not None else None
         temp = self.temperature if temperature is None else temperature
         use_noise = (
             (self.dirichlet_epsilon > 0.0) if add_dirichlet is None else add_dirichlet
         )
         action_space = state.config.action_space_size
 
+        # Eager expansion requires a whole legal-action layer. If the ceiling
+        # cannot accommodate it, return a legal fallback without expanding.
+        if ((max_nodes is not None and max_nodes < 1 + len(legal_indices))
+                or (cancel_token is not None and cancel_token.is_cancelled)
+                or (deadline is not None and time.perf_counter() >= deadline)):
+            policy = np.zeros(action_space, dtype=np.float32)
+            policy[list(legal_indices)] = 1 / len(legal_indices)
+            return AgentDecision(
+                action=state.codec.decode(legal_indices[0]), agent_id=self.agent_id,
+                decision_time_s=time.perf_counter() - t0,
+                proof_status=ProofStatus.SEARCH_SUPPORTED,
+                is_untrained_model=not self.is_trained,
+                cancelled=bool(cancel_token and cancel_token.is_cancelled),
+                notes="Search stopped before root expansion.",
+            ), policy
         # Evaluate and expand root
         root = _PUCTNode(state)
         root_probs, root_nn_val = self.model.predict_single(state, device=self.device)
@@ -244,11 +266,12 @@ class NeuralMCTSAgent(Agent):
         cancelled = False
         batch_cap = min(self.eval_batch_size, max(1, max_sims))
 
-        while sims_done < max_sims:
+        node_budget_exhausted = False
+        while sims_done < max_sims and not node_budget_exhausted:
             if cancel_token is not None and cancel_token.is_cancelled:
                 cancelled = True
                 break
-            if deadline is not None and sims_done > 0 and time.perf_counter() >= deadline:
+            if deadline is not None and time.perf_counter() >= deadline:
                 break
 
             wave_size = min(batch_cap, max_sims - sims_done)
@@ -292,8 +315,11 @@ class NeuralMCTSAgent(Agent):
                         pnode.virtual_loss -= 1
                     leaf.nn_value_cur = float(val_i)
                     if not leaf.is_expanded:
-                        self._expand_node(leaf, probs_i, add_dirichlet=False)
-                        nodes_created += len(leaf.children)
+                        if max_nodes is not None and nodes_created + len(leaf.state.legal_action_indices()) > max_nodes:
+                            node_budget_exhausted = True
+                        else:
+                            self._expand_node(leaf, probs_i, add_dirichlet=False)
+                            nodes_created += len(leaf.children)
                     v_p0 = (
                         float(val_i)
                         if leaf.state.current_player == 0
@@ -329,8 +355,8 @@ class NeuralMCTSAgent(Agent):
                     probs_choice = visits_arr / total_visits
                 else:
                     probs_choice = scaled / scaled_sum
-                for ch, pr in zip(root.children, probs_choice):
-                    policy[ch.action_idx] = float(pr)
+                for ch in root.children:
+                    policy[ch.action_idx] = float(ch.visits / total_visits)
                 chosen_i = int(self._rng.choice(len(root.children), p=probs_choice))
                 best_child = root.children[chosen_i]
 

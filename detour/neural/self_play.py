@@ -157,6 +157,8 @@ def generate_self_play_games_batched(
     cancel_token: CancelToken | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Generate `num_games` self-play games running `batch_games` concurrently with batched inference."""
+    if num_games < 1 or mcts_simulations < 1 or batch_games < 1:
+        raise ValueError("Self-play games, simulations, and batch size must be positive.")
     t0 = time.perf_counter()
     dev = device or next(model.parameters()).device
     model.eval()
@@ -361,8 +363,11 @@ def generate_self_play_games_mp(
     dirichlet_epsilon: float = 0.25,
     temp_threshold_ply: int = 14,
     seed: int = 42,
+    cancel_token: CancelToken | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Windows spawn-safe multi-worker CPU self-play generator."""
+    if num_games < 1 or num_workers < 1 or mcts_simulations < 1:
+        raise ValueError("Self-play games, workers, and simulations must be positive.")
     t0 = time.perf_counter()
     workers = max(1, min(num_workers, num_games))
     cpu_state_dict = {k: v.detach().cpu() for k, v in model.state_dict().items()}
@@ -390,7 +395,20 @@ def generate_self_play_games_mp(
 
     ctx = mp.get_context("spawn")
     with ctx.Pool(processes=workers) as pool:
-        outputs = pool.map(_cpu_self_play_worker, payloads)
+        pending = pool.map_async(_cpu_self_play_worker, payloads)
+        while True:
+            if cancel_token is not None and cancel_token.is_cancelled:
+                pool.terminate()
+                return [], SelfPlayBatchStats(
+                    games_completed=0, total_samples=0, p0_wins=0, p1_wins=0,
+                    draws=0, avg_plies=0.0, elapsed_s=time.perf_counter() - t0,
+                    cancelled=True,
+                )
+            try:
+                outputs = pending.get(timeout=0.1)
+                break
+            except mp.TimeoutError:
+                continue
 
     all_samples: list[tuple[np.ndarray, np.ndarray, np.ndarray, float]] = []
     games_done = 0

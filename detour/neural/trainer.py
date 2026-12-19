@@ -7,13 +7,16 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import random
+import shutil
 import time
+from uuid import uuid4
 from typing import Any, Callable
 
 import numpy as np
 import psutil
 import torch
 import torch.nn.functional as F
+from filelock import FileLock
 
 from detour.agents.base import CancelToken, SearchBudget
 from detour.agents.v0_random import RandomAgent
@@ -23,6 +26,7 @@ from detour.logging_utils import get_logger
 from detour.neural.checkpoint import (
     CheckpointMetadata,
     load_checkpoint,
+    inspect_checkpoint,
     save_checkpoint,
 )
 from detour.neural.network import DetourResNet, resolve_torch_device
@@ -68,9 +72,12 @@ class SelfPlayTrainer:
         *,
         resume_from: str | Path | None = None,
     ) -> None:
+        for name in ("iterations", "games_per_iteration", "mcts_simulations", "self_play_batch_games",
+                     "self_play_workers", "replay_buffer_capacity", "batch_size", "train_steps_per_iteration"):
+            if getattr(config, name) < 1:
+                raise ValueError(f"{name} must be positive.")
         self.config = config
         self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
         self.device = resolve_torch_device(config.device)
 
         _set_global_seeds(config.seed)
@@ -83,11 +90,21 @@ class SelfPlayTrainer:
         self.total_train_steps: int = 0
         self.best_eval_win_rate: float = -1.0
         self.metrics_history: list[dict[str, Any]] = []
+        self._expected_latest_generation: str | None = None
 
         if resume_from is not None:
             resume_path = Path(resume_from)
             model, meta, payload = load_checkpoint(resume_path, device=self.device)
             self.model = model
+            self.config.seed = meta.seed
+            _set_global_seeds(meta.seed)
+            # Branching from an older generation must preserve existing run files.
+            latest = self.output_dir / "latest.pt"
+            if latest.exists():
+                if inspect_checkpoint(latest).replay_generation != meta.replay_generation:
+                    self.output_dir = self.output_dir / f"fork_{uuid4().hex[:12]}"
+                else:
+                    self._expected_latest_generation = meta.replay_generation
             self.net_config = meta.network_config
             self.game_config = meta.game_config
             self.config.board_size = meta.game_config.board_size
@@ -99,12 +116,21 @@ class SelfPlayTrainer:
             self.best_eval_win_rate = meta.best_eval_win_rate
             self.metrics_history = list(meta.metrics_history)
             self._loaded_payload: dict[str, Any] | None = payload
-            buf_candidate = resume_path.parent / "replay_buffer.npz"
-            if buf_candidate.exists():
+            if meta.replay_generation is not None:
+                generation = meta.replay_generation
+                if len(generation) != 32 or any(ch not in "0123456789abcdef" for ch in generation):
+                    raise ValueError("Invalid checkpoint replay generation.")
+                buf_candidate = resume_path.parent / f"replay_{generation}.npz"
                 self.replay_buffer = ReplayBuffer.load(
-                    buf_candidate,
-                    capacity=config.replay_buffer_capacity,
-                    seed=config.seed + self.iteration,
+                    buf_candidate, capacity=config.replay_buffer_capacity,
+                    expected_generation=generation,
+                )
+                if self.replay_buffer.board_size != self.game_config.board_size:
+                    raise ValueError("Replay buffer board size does not match checkpoint.")
+            elif self.total_games or self.total_train_steps or self.iteration:
+                raise ValueError(
+                    "Legacy checkpoint has no verified replay generation. It can play games, "
+                    "but exact training resumption requires a generation-matched checkpoint."
                 )
             else:
                 self.replay_buffer = ReplayBuffer(
@@ -113,6 +139,8 @@ class SelfPlayTrainer:
                     seed=config.seed,
                 )
         else:
+            if (self.output_dir / "latest.pt").exists():
+                raise ValueError("Output directory already contains a training run; resume it or choose a new directory.")
             self.model = DetourResNet(self.net_config).to(self.device)
             self._loaded_payload = None
             self.replay_buffer = ReplayBuffer(
@@ -121,6 +149,7 @@ class SelfPlayTrainer:
                 seed=config.seed,
             )
 
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         self.optimizer = torch.optim.AdamW(
             self.model.parameters(),
             lr=config.learning_rate,
@@ -133,16 +162,19 @@ class SelfPlayTrainer:
             eta_min=config.min_learning_rate,
         )
 
+        scaler_state = None
         if self._loaded_payload is not None:
             opt_state = self._loaded_payload.get("optimizer_state_dict")
             if opt_state is not None:
                 self.optimizer.load_state_dict(opt_state)
+            elif self.total_train_steps:
+                raise ValueError("Trained checkpoint is missing optimizer state.")
             sched_state = self._loaded_payload.get("scheduler_state_dict")
             if sched_state is not None:
-                try:
-                    self.scheduler.load_state_dict(sched_state)
-                except Exception:
-                    pass
+                self.scheduler.load_state_dict(sched_state)
+            elif self.iteration:
+                raise ValueError("Checkpoint is missing scheduler state.")
+            scaler_state = self._loaded_payload.get("scaler_state_dict")
             self._loaded_payload = None
 
         # Mixed precision configuration: BF16 on RTX 50-series/Ampere+, else FP16+GradScaler on CUDA, FP32 on CPU
@@ -157,7 +189,12 @@ class SelfPlayTrainer:
             self._amp_dtype = torch.float32
             self._scaler = None
 
-    def _build_metadata(self, notes: str = "") -> CheckpointMetadata:
+        if scaler_state is not None:
+            if self._scaler is None:
+                raise ValueError("Checkpoint uses FP16 gradient scaling; resume with compatible AMP settings.")
+            self._scaler.load_state_dict(scaler_state)
+
+    def _build_metadata(self, notes: str = "", generation: str | None = None) -> CheckpointMetadata:
         return CheckpointMetadata(
             network_config=self.net_config,
             game_config=self.game_config,
@@ -170,7 +207,33 @@ class SelfPlayTrainer:
             created_utc=datetime.now(timezone.utc).isoformat(),
             metrics_history=list(self.metrics_history),
             notes=notes or f"Profile={self.config.profile_name}, device={self.device.type}",
+            replay_generation=generation,
         )
+
+    def _save_generation(self, *, best: bool = False, initial: bool = False) -> None:
+        """Publish immutable replay first, then checkpoints referring to that generation."""
+        generation = uuid4().hex
+        buffer_path = self.output_dir / f"replay_{generation}.npz"
+        self.replay_buffer.save(buffer_path, generation=generation)
+        meta = self._build_metadata(generation=generation)
+        paths = []
+        if not initial:
+            archive = self.output_dir / f"iter_{self.iteration:04d}.pt"
+            if archive.exists():
+                archive = self.output_dir / f"iter_{self.iteration:04d}_{generation}.pt"
+            paths.append(archive)
+        paths.append(self.output_dir / "latest.pt")
+        if best:
+            paths.append(self.output_dir / "best.pt")
+        for path in paths:
+            save_checkpoint(path, self.model, meta, optimizer=self.optimizer,
+                            scheduler=self.scheduler, scaler=self._scaler)
+        self._expected_latest_generation = generation
+        # Compatibility export only. Resumption always reads the immutable snapshot.
+        alias = self.output_dir / "replay_buffer.npz"
+        temporary = alias.with_suffix(".tmp.npz")
+        shutil.copyfile(buffer_path, temporary)
+        temporary.replace(alias)
 
     def _train_epoch(self, steps: int, cancel_token: CancelToken | None) -> tuple[float, float, float, int]:
         """Run `steps` gradient updates sampled from the replay buffer."""
@@ -196,38 +259,29 @@ class SelfPlayTrainer:
 
             self.optimizer.zero_grad(set_to_none=True)
 
-            if self._amp_enabled:
-                with torch.amp.autocast("cuda", dtype=self._amp_dtype):
-                    logits, pred_v = self.model(x)
-                    log_probs = DetourResNet.masked_log_softmax(logits, mask_t)
-                    policy_loss = -(target_p * log_probs).sum(dim=-1).mean()
-                    value_loss = F.mse_loss(pred_v.float(), target_v)
-                    total_loss = policy_loss + self.config.value_loss_weight * value_loss
-
-                if self._scaler is not None:
-                    self._scaler.scale(total_loss).backward()
-                    self._scaler.unscale_(self.optimizer)
-                    torch.nn.utils.clip_grad_norm_(
-                        self.model.parameters(), self.config.grad_clip_norm
-                    )
-                    self._scaler.step(self.optimizer)
-                    self._scaler.update()
-                else:
-                    total_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(
-                        self.model.parameters(), self.config.grad_clip_norm
-                    )
-                    self.optimizer.step()
-            else:
+            with torch.amp.autocast(self.device.type, dtype=self._amp_dtype, enabled=self._amp_enabled):
                 logits, pred_v = self.model(x)
                 log_probs = DetourResNet.masked_log_softmax(logits, mask_t)
                 policy_loss = -(target_p * log_probs).sum(dim=-1).mean()
-                value_loss = F.mse_loss(pred_v, target_v)
+                value_loss = F.mse_loss(pred_v.float(), target_v)
                 total_loss = policy_loss + self.config.value_loss_weight * value_loss
+            if not bool(torch.isfinite(total_loss)):
+                raise FloatingPointError("Non-finite training loss; previous checkpoint remains available.")
+
+            if self._scaler is not None:
+                old_scale = self._scaler.get_scale()
+                self._scaler.scale(total_loss).backward()
+                self._scaler.unscale_(self.optimizer)
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm)
+                self._scaler.step(self.optimizer)
+                self._scaler.update()
+                if self._scaler.get_scale() < old_scale:
+                    # GradScaler skipped the optimizer update after detecting non-finite gradients.
+                    continue
+            else:
                 total_loss.backward()
-                torch.nn.utils.clip_grad_norm_(
-                    self.model.parameters(), self.config.grad_clip_norm
-                )
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm,
+                                               error_if_nonfinite=True)
                 self.optimizer.step()
 
             sum_ploss += float(policy_loss.item())
@@ -311,6 +365,20 @@ class SelfPlayTrainer:
         }
 
     def run(
+        self, *, additional_iterations: int | None = None,
+        cancel_token: CancelToken | None = None,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    ) -> TrainingRunResult:
+        # Prevent concurrent trainers (including stale objects) from publishing to the same run.
+        with FileLock(str(self.output_dir / ".training.lock"), timeout=0):
+            latest = self.output_dir / "latest.pt"
+            actual = inspect_checkpoint(latest).replay_generation if latest.exists() else None
+            if actual != self._expected_latest_generation or (latest.exists() and actual is None):
+                raise RuntimeError("Training run changed since initialization; reopen its checkpoint.")
+            return self._run(additional_iterations=additional_iterations, cancel_token=cancel_token,
+                             progress_callback=progress_callback)
+
+    def _run(
         self,
         *,
         additional_iterations: int | None = None,
@@ -323,13 +391,16 @@ class SelfPlayTrainer:
             if additional_iterations is None
             else additional_iterations
         )
+        if target_iters < 0:
+            raise ValueError("additional_iterations cannot be negative.")
         latest_path = self.output_dir / "latest.pt"
         best_path = self.output_dir / "best.pt"
-        buffer_path = self.output_dir / "replay_buffer.npz"
         metrics_path = self.output_dir / "metrics.json"
         interrupted = False
 
         psutil.cpu_percent(interval=None)
+        if not latest_path.exists():
+            self._save_generation(best=not best_path.exists(), initial=True)
 
         for _ in range(target_iters):
             if cancel_token is not None and cancel_token.is_cancelled:
@@ -353,6 +424,7 @@ class SelfPlayTrainer:
                     dirichlet_epsilon=self.config.dirichlet_epsilon,
                     temp_threshold_ply=self.config.temp_threshold_ply,
                     seed=iter_seed,
+                    cancel_token=cancel_token,
                 )
             else:
                 samples, sp_stats = generate_self_play_games_batched(
@@ -370,31 +442,26 @@ class SelfPlayTrainer:
                     cancel_token=cancel_token,
                 )
 
-            if samples:
-                self.replay_buffer.extend(samples)
-                self.total_games += sp_stats.games_completed
-
             if sp_stats.cancelled or (cancel_token is not None and cancel_token.is_cancelled):
+                # The unfinished generation is discarded. Its seed will be reused.
                 interrupted = True
-                # Persist partial progress safely before exiting
-                save_checkpoint(
-                    latest_path,
-                    self.model,
-                    self._build_metadata(notes="Interrupted cleanly during self-play"),
-                    optimizer=self.optimizer,
-                    scheduler=self.scheduler,
-                )
-                if len(self.replay_buffer) > 0:
-                    self.replay_buffer.save(buffer_path)
                 break
+            if sp_stats.games_completed != self.config.games_per_iteration or not samples:
+                raise RuntimeError("Self-play did not produce a complete training generation.")
+            self.replay_buffer.extend(samples)
+            self.total_games += sp_stats.games_completed
 
             # 2. Gradient updates
             train_t0 = time.perf_counter()
             p_loss, v_loss, t_loss, steps_run = self._train_epoch(
-                self.config.train_steps_per_iteration, cancel_token
+                self.config.train_steps_per_iteration, None
             )
             train_dt = time.perf_counter() - train_t0
-            self.scheduler.step()
+            if steps_run == 0:
+                raise RuntimeError("No optimizer updates completed; previous checkpoint remains available.")
+            # Preserve the original schedule and hold eta_min after its planned horizon.
+            if self.scheduler.last_epoch < self.scheduler.T_max:
+                self.scheduler.step()
             self.iteration = next_iter
 
             # 3. Periodic evaluation against frozen baseline
@@ -405,6 +472,8 @@ class SelfPlayTrainer:
             )
             if ran_eval and not (cancel_token is not None and cancel_token.is_cancelled):
                 eval_metrics = self._evaluate_against_frozen(cancel_token)
+                if eval_metrics.get("eval_games_played", 0) != self.config.eval_games:
+                    eval_metrics = {}
 
             iter_dt = max(1e-6, time.perf_counter() - iter_t0)
             draw_rate = (
@@ -431,6 +500,7 @@ class SelfPlayTrainer:
                 "self_play_avg_plies": round(sp_stats.avg_plies, 2),
                 "self_play_s": round(sp_stats.elapsed_s, 3),
                 "train_s": round(train_dt, 3),
+                "gradient_updates": steps_run,
                 "iter_s": round(iter_dt, 3),
                 "samples_per_sec": round(sp_stats.total_samples / max(1e-6, sp_stats.elapsed_s), 1),
                 "learning_rate": float(self.optimizer.param_groups[0]["lr"]),
@@ -452,41 +522,12 @@ class SelfPlayTrainer:
             }
             self.metrics_history.append(record)
 
-            # 4. Persist checkpoints & metrics
-            meta = self._build_metadata()
-            save_checkpoint(
-                latest_path,
-                self.model,
-                meta,
-                optimizer=self.optimizer,
-                scheduler=self.scheduler,
-            )
-            iter_ckpt = self.output_dir / f"iter_{self.iteration:04d}.pt"
-            save_checkpoint(
-                iter_ckpt,
-                self.model,
-                meta,
-                optimizer=self.optimizer,
-                scheduler=self.scheduler,
-            )
-
+            # Update score metadata before publishing any copy of this generation.
             eval_score = eval_metrics.get("eval_score_rate")
-            if not best_path.exists() or (
-                eval_score is not None and eval_score >= self.best_eval_win_rate
-            ):
-                if eval_score is not None:
-                    self.best_eval_win_rate = eval_score
-                    meta = self._build_metadata(notes=f"Best checkpoint (eval score={eval_score:.3f})")
-                save_checkpoint(
-                    best_path,
-                    self.model,
-                    meta,
-                    optimizer=self.optimizer,
-                    scheduler=self.scheduler,
-                )
-
-            if len(self.replay_buffer) > 0:
-                self.replay_buffer.save(buffer_path)
+            is_best = eval_score is not None and eval_score >= self.best_eval_win_rate
+            if is_best:
+                self.best_eval_win_rate = eval_score
+            self._save_generation(best=is_best or (self.iteration == 1 and not eval_metrics))
             metrics_path.write_text(
                 json.dumps(
                     {
@@ -516,24 +557,6 @@ class SelfPlayTrainer:
             if cancel_token is not None and cancel_token.is_cancelled:
                 interrupted = True
                 break
-
-        # Ensure checkpoints exist even if immediately cancelled before iter 1
-        if not latest_path.exists():
-            save_checkpoint(
-                latest_path,
-                self.model,
-                self._build_metadata(notes="Initial snapshot"),
-                optimizer=self.optimizer,
-                scheduler=self.scheduler,
-            )
-        if not best_path.exists():
-            save_checkpoint(
-                best_path,
-                self.model,
-                self._build_metadata(notes="Initial snapshot"),
-                optimizer=self.optimizer,
-                scheduler=self.scheduler,
-            )
 
         return TrainingRunResult(
             run_dir=self.output_dir,

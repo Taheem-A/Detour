@@ -1,0 +1,64 @@
+{
+  "engine": {
+    "board_size": 7,
+    "games": 60,
+    "total_plies": 6814,
+    "elapsed_s": 0.1519,
+    "games_per_second": 394.95,
+    "plies_per_second": 44853.3
+  },
+  "neural": {
+    "board_size": 7,
+    "devices_tested": [
+      "cpu",
+      "cuda"
+    ],
+    "cuda_device": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+    "results": {
+      "cpu": {
+        "batch_1": {
+          "batch_size": 1,
+          "ms_per_batch": 1.163,
+          "samples_per_second": 859.8
+        },
+        "batch_8": {
+          "batch_size": 8,
+          "ms_per_batch": 3.14,
+          "samples_per_second": 2547.8
+        },
+        "batch_32": {
+          "batch_size": 32,
+          "ms_per_batch": 4.729,
+          "samples_per_second": 6767.3
+        },
+        "batch_128": {
+          "batch_size": 128,
+          "ms_per_batch": 16.685,
+          "samples_per_second": 7671.4
+        }
+      },
+      "cuda": {
+        "batch_1": {
+          "batch_size": 1,
+          "ms_per_batch": 2.161,
+          "samples_per_second": 462.8
+        },
+        "batch_8": {
+          "batch_size": 8,
+          "ms_per_batch": 1.73,
+          "samples_per_second": 4624.3
+        },
+        "batch_32": {
+          "batch_size": 32,
+          "ms_per_batch": 1.386,
+          "samples_per_second": 23095.6
+        },
+        "batch_128": {
+          "batch_size": 128,
+          "ms_per_batch": 1.359,
+          "samples_per_second": 94171.7
+        }
+      }
+    }
+  }
+}

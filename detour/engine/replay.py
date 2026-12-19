@@ -66,7 +66,10 @@ class ReplayRecord:
 
     def initial_state(self) -> GameState:
         if self.initial_state_dict is not None:
-            return GameState.from_dict(self.initial_state_dict)
+            state = GameState.from_dict(self.initial_state_dict)
+            if state.config != self.config:
+                raise ValueError("Replay initial-state configuration does not match replay configuration.")
+            return state
         return GameState.initial(self.config)
 
     def record_move(
@@ -105,7 +108,11 @@ class ReplayRecord:
                     f"recorded P{move.player}, expected P{state.current_player}"
                 )
             state = state.apply_action(move.action, validate=validate)
+            if validate and move.ply != state.ply:
+                raise ValueError(f"Replay ply mismatch: recorded {move.ply}, expected {state.ply}")
             states.append(state)
+        if validate and (state.outcome != self.outcome or state.terminal_reason != self.terminal_reason):
+            raise ValueError("Replay outcome or terminal reason does not match reconstructed state.")
         return states
 
     def state_at(self, step: int) -> GameState:
@@ -114,6 +121,8 @@ class ReplayRecord:
             raise IndexError(f"Step {step} out of range [0, {len(self.moves)}]")
         state = self.initial_state()
         for move in self.moves[:step]:
+            if move.player != state.current_player or move.ply != state.ply + 1:
+                raise ValueError("Replay move metadata does not match reconstructed state.")
             state = state.apply_action(move.action, validate=True)
         return state
 
@@ -133,6 +142,8 @@ class ReplayRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ReplayRecord:
+        if data.get("format_version", 1) != 1:
+            raise ValueError("Unsupported replay format version.")
         cfg = GameConfig.from_dict(data["config"])
         names_raw = data.get("player_names", ["Player 0", "Player 1"])
         names = (str(names_raw[0]), str(names_raw[1]))
@@ -154,7 +165,9 @@ class ReplayRecord:
 
     @classmethod
     def from_json(cls, payload: str) -> ReplayRecord:
-        return cls.from_dict(json.loads(payload))
+        replay = cls.from_dict(json.loads(payload))
+        replay.reconstruct_states()
+        return replay
 
     def save(self, path: str | Path) -> Path:
         target = Path(path)

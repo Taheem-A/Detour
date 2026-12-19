@@ -85,6 +85,11 @@ class AsyncJob(Generic[T]):
     def cancel(self) -> None:
         self.cancel_token.cancel()
 
+    def wait(self) -> None:
+        """Join the worker after cooperative cancellation during application shutdown."""
+        if self._thread is not None:
+            self._thread.join()
+
     def consume_if_done(self) -> tuple[bool, T | None, str | None]:
         """Atomically inspect and reset `done` flag when the UI thread consumes the result."""
         with self._lock:

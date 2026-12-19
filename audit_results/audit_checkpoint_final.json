@@ -1,0 +1,154 @@
+{
+  "title": "Detour 7x7 Tournament",
+  "created_utc": "2026-12-18T07:15:37.446093+00:00",
+  "game_config": {
+    "board_size": 7,
+    "walls_per_player": 8,
+    "max_plies": 200,
+    "starting_player": 0
+  },
+  "games_per_pair": 2,
+  "base_seed": 321,
+  "alternate_sides": true,
+  "same_configured_budget": false,
+  "budget_interpretation": "Configured ceilings may match; actual decision times, nodes and simulations differ and are measured separately.",
+  "score_interval_method": "Approximate Wilson interval with fractional draws (descriptive, not an exact coverage guarantee).",
+  "participants": [
+    {
+      "name": "V4-iter1",
+      "budget": {
+        "time_limit_s": 5,
+        "max_depth": null,
+        "max_nodes": null,
+        "max_simulations": 8
+      },
+      "metadata": {
+        "agent_id": "v4_neural_mcts",
+        "device": "cuda",
+        "checkpoint": "checkpoints/audit_cuda_7x7/iter_0001.pt",
+        "checkpoint_sha256": "2b67dce950d9080d7758dbdf7e7c62e201a1b9ab4793991997e22f5b8e1c2c9e"
+      }
+    },
+    {
+      "name": "V4-iter2",
+      "budget": {
+        "time_limit_s": 5,
+        "max_depth": null,
+        "max_nodes": null,
+        "max_simulations": 12
+      },
+      "metadata": {
+        "agent_id": "v4_neural_mcts",
+        "device": "cuda",
+        "checkpoint": "checkpoints/audit_cuda_7x7/iter_0002.pt",
+        "checkpoint_sha256": "dc05d18f710c46edd0005035011dc78bcf261397c17b98374607942f13459e0d"
+      }
+    }
+  ],
+  "budget_warning": "Participants used heterogeneous computational budgets; interpret Elo and win rates relative to each agent's reported budget and average decision time.",
+  "duration_s": 17.8414,
+  "cancelled": false,
+  "resource_usage": {
+    "process_rss_mb": 1283.87,
+    "system_cpu_percent": 5.8,
+    "system_ram_percent": 47.5,
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+    "gpu_mem_allocated_mb": 32.0
+  },
+  "summaries": [
+    {
+      "name": "V4-iter1",
+      "games": 2,
+      "wins": 1,
+      "losses": 0,
+      "draws": 1,
+      "win_rate": 0.5,
+      "score_rate": 0.75,
+      "score_ci_low": 0.1979,
+      "score_ci_high": 0.9733,
+      "elo": 1000.0,
+      "avg_decision_time_ms": 99.831,
+      "nodes_per_second": 1033.1,
+      "simulations_per_second": 79.6,
+      "avg_game_length_plies": 164.0,
+      "budget_summary": "t=5s, sims=8",
+      "total_decision_time_s": 16.372364,
+      "total_nodes": 16914,
+      "total_simulations": 1304,
+      "total_moves": 164
+    },
+    {
+      "name": "V4-iter2",
+      "games": 2,
+      "wins": 0,
+      "losses": 1,
+      "draws": 1,
+      "win_rate": 0.0,
+      "score_rate": 0.25,
+      "score_ci_low": 0.0267,
+      "score_ci_high": 0.8021,
+      "elo": 852.8,
+      "avg_decision_time_ms": 7.097,
+      "nodes_per_second": 22186.0,
+      "simulations_per_second": 1690.9,
+      "avg_game_length_plies": 164.0,
+      "budget_summary": "t=5s, sims=12",
+      "total_decision_time_s": 1.163885,
+      "total_nodes": 25822,
+      "total_simulations": 1968,
+      "total_moves": 164
+    }
+  ],
+  "pairwise": [
+    {
+      "agent_a": "V4-iter1",
+      "agent_b": "V4-iter2",
+      "games": 2,
+      "wins_a": 1,
+      "losses_a": 0,
+      "draws": 1,
+      "score_rate_a": 0.75,
+      "ci_low_a": 0.1979,
+      "ci_high_a": 0.9733,
+      "avg_plies": 164.0
+    }
+  ],
+  "games": [
+    {
+      "game_index": 0,
+      "player0_name": "V4-iter1",
+      "player1_name": "V4-iter2",
+      "seed": 321,
+      "outcome": "DRAW",
+      "terminal_reason": "MAX_PLIES_REACHED",
+      "plies": 200,
+      "duration_s": 17.022117,
+      "p0_total_time_s": 16.041919,
+      "p1_total_time_s": 0.728699,
+      "p0_moves": 100,
+      "p1_moves": 100,
+      "p0_nodes": 8550,
+      "p1_nodes": 12305,
+      "p0_simulations": 792,
+      "p1_simulations": 1200
+    },
+    {
+      "game_index": 1,
+      "player0_name": "V4-iter2",
+      "player1_name": "V4-iter1",
+      "seed": 322,
+      "outcome": "WIN_P1",
+      "terminal_reason": "GOAL_REACHED",
+      "plies": 128,
+      "duration_s": 0.818777,
+      "p0_total_time_s": 0.435186,
+      "p1_total_time_s": 0.330445,
+      "p0_moves": 64,
+      "p1_moves": 64,
+      "p0_nodes": 13517,
+      "p1_nodes": 8364,
+      "p0_simulations": 768,
+      "p1_simulations": 512
+    }
+  ]
+}

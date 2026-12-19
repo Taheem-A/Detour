@@ -1,0 +1,6 @@
+name,games,wins,losses,draws,win_rate,score_rate,score_ci_low,score_ci_high,elo,avg_decision_time_ms,nodes_per_second,simulations_per_second,avg_game_length_plies,budget_summary,total_decision_time_s,total_nodes,total_simulations,total_moves
+V2 — Minimax (Alpha-Beta),24,21,3,0,0.875,0.875,0.69,0.9566,2024.5,2.786,47959.3,0.0,13.88,"t=0.1s, d=2, sims=40",0.476321,22844,0,171
+V5 — Hybrid,24,21,3,0,0.875,0.875,0.69,0.9566,2024.5,9.733,57908.2,0.0,14.12,"t=0.1s, d=2, sims=40",1.693578,98072,0,174
+V1 — Heuristic,24,12,12,0,0.5,0.5,0.3143,0.6857,1629.5,1.028,35463.7,0.0,14.83,"t=0.1s, d=2, sims=40",0.182947,6488,0,178
+V3 — MCTS (UCT),24,6,18,0,0.25,0.25,0.12,0.449,1342.3,5.912,10708.4,6455.5,11.17,"t=0.1s, d=2, sims=40",0.77453,8294,5000,131
+V0 — Random,24,0,24,0,0.0,0.0,0.0,0.138,1000.0,0.036,27767.8,0.0,11.42,"t=0.1s, d=2, sims=40",0.004718,131,0,131

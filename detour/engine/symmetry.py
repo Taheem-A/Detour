@@ -211,7 +211,7 @@ def canonical_board_key(
             key_base = (tp0_r, tp0_c, tp1_r, tp1_c, w0, w1, cp, th, tv)
         else:
             key_base = (tp1_r, tp1_c, tp0_r, tp0_c, w1, w0, 1 - cp, th, tv)
-        key = key_base + ((rem_plies,) if include_horizon else ())
+        key = (n, state.config.walls_per_player, state.config.max_plies, state.config.starting_player) + key_base + ((rem_plies,) if include_horizon else ())
         if best_key is None or key < best_key:
             best_key = key
             best_sym = sym

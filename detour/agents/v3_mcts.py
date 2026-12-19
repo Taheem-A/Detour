@@ -199,7 +199,12 @@ class MCTSAgent(Agent):
 
         # Immediate 1-ply forced win check (guarantees tactical crispness)
         me = state.current_player
+        max_nodes = budget.max_nodes if budget is not None else None
+        tactical_checks = 0
         for act in legal:
+            if (cancel_token is not None and cancel_token.is_cancelled) or (deadline is not None and time.perf_counter() >= deadline) or (max_nodes is not None and tactical_checks >= max_nodes):
+                break
+            tactical_checks += 1
             nxt = state.apply_action(act, validate=False)
             if nxt.is_terminal and nxt.winner == me:
                 dt = time.perf_counter() - t0
@@ -209,8 +214,8 @@ class MCTSAgent(Agent):
                     decision_time_s=dt,
                     proof_status=ProofStatus.PROVEN_WIN,
                     value_estimate=1.0,
-                    nodes_explored=len(legal),
-                    simulations=1,
+                    nodes_explored=tactical_checks,
+                    simulations=0,
                     principal_variation=[act],
                     candidates=[
                         CandidateEvaluation(
@@ -226,7 +231,7 @@ class MCTSAgent(Agent):
 
         root = _MCTSNode(state)
         self._rng.shuffle(root.untried_indices)
-        nodes_created = 1
+        nodes_created = tactical_checks
         sims_done = 0
         cancelled = False
 
@@ -234,7 +239,9 @@ class MCTSAgent(Agent):
             if cancel_token is not None and cancel_token.is_cancelled:
                 cancelled = True
                 break
-            if deadline is not None and sims_done > 0 and time.perf_counter() >= deadline:
+            if deadline is not None and time.perf_counter() >= deadline:
+                break
+            if max_nodes is not None and nodes_created >= max_nodes:
                 break
 
             node = root
@@ -282,7 +289,7 @@ class MCTSAgent(Agent):
                 simulations=sims_done,
                 principal_variation=[chosen],
                 cancelled=cancelled,
-                notes="Search cancelled before completing expansion.",
+                notes="Search stopped before completing expansion.",
             )
 
         # Rank children by visit count (robust child), tie-break by Q-value

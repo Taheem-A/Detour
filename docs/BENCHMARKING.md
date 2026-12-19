@@ -5,20 +5,20 @@
 Detour's benchmarking framework (`detour/benchmark/`) enforces reproducible, transparent agent comparisons:
 
 - **Alternating Starting Positions:** By default (`alternate_sides=True`), every matchup alternates Player 0 and Player 1 across paired games so first-player advantage is symmetrically balanced.
-- **Deterministic Per-Game Seeds:** Derived deterministically from `base_seed` so entire tournaments reproduce bit-for-bit.
-- **Budget Comparability Check:** `TournamentResult.equal_budget_verified` checks whether all participants share the same computational budget (`time_limit_s`, `max_depth`, `max_nodes`, `max_simulations`); if heterogeneous budgets are used, an explicit warning is recorded in JSON/GUI reports.
-- **Uncertainty Quantification:** Reports 95% Wilson score confidence intervals alongside regularized Bradley-Terry relative Elo estimates, average decision time (ms), throughput (nodes/s, simulations/s), average game length (plies), and process/hardware resource usage.
+- **Deterministic Per-Game Seeds:** Derived deterministically from `base_seed`. Fixed-count CPU experiments can reproduce outcomes, but time-limited and CUDA runs can vary with runtime conditions.
+- **Configured ceilings:** `same_configured_budget` compares the configured budget objects only. Actual decision wall time, nodes and simulations are exported per game and in aggregate. Agent-specific work units are not directly comparable across search algorithms.
+- **Uncertainty Quantification:** Reports approximate 95% Wilson score intervals (fractional draws; descriptive approximation) alongside regularized Bradley-Terry relative Elo estimates, average decision time (ms), throughput (nodes/s, simulations/s), average game length (plies), and process/hardware resource usage.
 
 ---
 
 ## 2. Running Tournaments
 
 ### Via Desktop GUI
-Open **Benchmarks** from the Main Menu, toggle 2–6 agents (V0–V5), configure board size, walls, games per pair, and equal budget, click **Run Benchmark**, inspect the live Elo bar chart & table, and export CSV/JSON to `exports/`.
+Open **Benchmarks** from the Main Menu, toggle agents (V0–V5), choose checkpoint A and optional V4 checkpoint B, configure board size, walls, games per pair, and shared ceilings, click **Run Benchmark**, inspect the live Elo bar chart & table, and export CSV/JSON to `exports/`.
 
 ### Via CLI (Windows PowerShell)
 ```powershell
-# Equal-time 5-agent round-robin on 5x5 with CSV + JSON export
+# Shared-ceiling 5-agent round-robin on 5x5 with CSV + JSON export
 .\launch_detour.ps1 benchmark `
   --agents v0_random v1_heuristic v2_minimax v3_mcts v5_hybrid `
   --board-size 5 --walls 4 --max-plies 80 --games-per-pair 4 `
@@ -30,11 +30,19 @@ Open **Benchmarks** from the Main Menu, toggle 2–6 agents (V0–V5), configure
   --agents v1_heuristic v4_neural_mcts `
   --board-size 7 --walls 8 --games-per-pair 10 `
   --checkpoint checkpoints\<run>\best.pt
+
+# Two named V4 participants, with distinct immutable checkpoints and budgets.
+.\launch_detour.ps1 benchmark `
+  --participant neural_A v4_neural_mcts checkpoints\<run>\iter_0001.pt fast `
+  --participant neural_B v4_neural_mcts checkpoints\<run>\iter_0002.pt strong `
+  --board-size 7 --walls 8 --games-per-pair 10 --seed 42 --export-stem neural_ab
 ```
+
+Each `--participant` takes a unique name, engine ID, checkpoint path (`-` for none), and budget (`shared`, a difficulty preset, or JSON object such as `'{"max_simulations":32,"time_limit_s":5}'`). It replaces the default `--agents` list. Use immutable checkpoint archives so training cannot replace weights during a benchmark. CLI records checkpoint SHA-256 and disables persistent V5 proof DB for reproducibility. Even game counts balance seats per pair; odd counts can differ by one. See [BENCHMARKS.md](../BENCHMARKS.md) for the independent measured results.
 
 ---
 
-## 3. Baseline Empirical Measurements (Measured Locally)
+## 3. Original implementation measurements (historical)
 
 Measured on Windows 11, Intel Core Ultra 9 275HX (24 threads), NVIDIA RTX 5070 Ti Laptop GPU (12 GB VRAM, CUDA 13.0, BF16), Python 3.14.7, PyTorch `2.14.1+cu130`:
 
@@ -48,7 +56,7 @@ Measured on Windows 11, Intel Core Ultra 9 275HX (24 threads), NVIDIA RTX 5070 T
 | `DetourResNet` Compact 4×64 (Batch 32) | 8,817.9 samp/s | **22,802.2 samp/s** | **2.59×** |
 | `DetourResNet` Compact 4×64 (Batch 128) | 20,452.0 samp/s | **96,690.9 samp/s** | **4.73×** |
 
-### Equal-Time Baseline Round-Robin (5×5, 4 walls, 40 games, `0.25s/move`, `d<=4`, `sims<=300`, `seed=42`)
+### Original shared-ceiling baseline round-robin (5×5, 4 walls, 40 games, `0.25s/move`, `d<=4`, `sims<=300`, `seed=42`)
 
 | Agent | Relative Elo | W-D-L | Score % | 95% Wilson CI | Avg Time (ms) | Avg Plies |
 |---|---|---|---|---|---|---|

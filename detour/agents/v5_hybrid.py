@@ -18,7 +18,7 @@ from detour.agents.base import (
 from detour.agents.v1_heuristic import HeuristicEvaluator
 from detour.agents.v2_minimax import MinimaxAgent
 from detour.agents.v4_neural_mcts import NeuralMCTSAgent
-from detour.engine import Action, GameState, Outcome
+from detour.engine import GameState
 from detour.neural.checkpoint import load_checkpoint
 from detour.neural.network import DetourResNet, resolve_torch_device
 from detour.solver import ExactOutcome, ExactSolver, SolvedPositionDB
@@ -142,14 +142,6 @@ class HybridAgent(Agent):
             return -1.0
         return 0.0
 
-    def _check_tactical_1ply_win(self, state: GameState) -> Action | None:
-        me = state.current_player
-        for act in state.legal_actions():
-            nxt = state.apply_action(act, validate=False)
-            if nxt.is_terminal and nxt.winner == me:
-                return act
-        return None
-
     def select_action(
         self,
         state: GameState,
@@ -197,7 +189,16 @@ class HybridAgent(Agent):
                 )
 
         # Tier 2: Immediate 1-ply tactical win (goal reach or immobilization trap)
-        win_act = self._check_tactical_1ply_win(state)
+        tactical_checks = 0
+        win_act = None
+        for act in legal:
+            if (cancel_token is not None and cancel_token.is_cancelled) or time.perf_counter() - t0 >= total_time or (max_nodes is not None and tactical_checks >= max_nodes):
+                break
+            tactical_checks += 1
+            nxt = state.apply_action(act, validate=False)
+            if nxt.is_terminal and nxt.winner == state.current_player:
+                win_act = act
+                break
         if win_act is not None:
             return AgentDecision(
                 action=win_act,
@@ -207,7 +208,7 @@ class HybridAgent(Agent):
                 value_estimate=1.0,
                 raw_score=1.0,
                 search_depth=1,
-                nodes_explored=len(legal),
+                nodes_explored=tactical_checks,
                 principal_variation=[win_act],
                 candidates=[
                     CandidateEvaluation(
@@ -224,10 +225,12 @@ class HybridAgent(Agent):
         # Tier 3: Bounded live exact mathematical solver when tractable
         solver_status = "SKIPPED (position too large for live exact proof)"
         exact_nodes_used = 0
-        if self._is_exact_tractable(state):
-            exact_time = min(1.5, total_time * self.exact_time_fraction)
+        if (self._is_exact_tractable(state)
+                and (max_nodes is None or tactical_checks < max_nodes)
+                and time.perf_counter() - t0 < total_time):
+            exact_time = min(1.5, total_time * self.exact_time_fraction, total_time - (time.perf_counter() - t0))
             exact_nodes = (
-                min(self.exact_node_budget, max_nodes)
+                min(self.exact_node_budget, max_nodes - tactical_checks)
                 if max_nodes is not None
                 else self.exact_node_budget
             )
@@ -251,7 +254,7 @@ class HybridAgent(Agent):
                     value_estimate=val,
                     raw_score=val,
                     search_depth=exact_res.distance_to_end_plies,
-                    nodes_explored=exact_res.nodes_explored,
+                    nodes_explored=tactical_checks + exact_res.nodes_explored,
                     principal_variation=exact_res.principal_variation or [exact_res.optimal_action],
                     candidates=[
                         CandidateEvaluation(
@@ -268,12 +271,22 @@ class HybridAgent(Agent):
 
         # Tier 4: Fallback to strongest available search method
         elapsed = time.perf_counter() - t0
-        rem_time = max(0.05, total_time - elapsed)
+        rem_time = max(0.0, total_time - elapsed)
         rem_nodes = (
-            max(64, max_nodes - exact_nodes_used)
+            max(0, max_nodes - exact_nodes_used - tactical_checks)
             if max_nodes is not None
             else None
         )
+
+        if rem_time <= 0 or rem_nodes == 0 or (cancel_token is not None and cancel_token.is_cancelled):
+            return AgentDecision(
+                action=legal[0], agent_id=self.agent_id,
+                decision_time_s=time.perf_counter() - t0,
+                proof_status=ProofStatus.SEARCH_SUPPORTED,
+                nodes_explored=tactical_checks + exact_nodes_used,
+                cancelled=bool(cancel_token and cancel_token.is_cancelled),
+                solver_status=solver_status, notes="Search stopped before a fallback could run.",
+            )
 
         # Use trained neural MCTS if a compatible trained checkpoint is loaded
         if (
@@ -289,13 +302,14 @@ class HybridAgent(Agent):
             n_budget = SearchBudget(
                 time_limit_s=rem_time,
                 max_simulations=sims,
+                max_nodes=rem_nodes,
             )
             n_dec = self.neural_agent.select_action(
                 state, budget=n_budget, cancel_token=cancel_token
             )
             n_dec.agent_id = self.agent_id
             n_dec.decision_time_s = time.perf_counter() - t0
-            n_dec.nodes_explored += exact_nodes_used
+            n_dec.nodes_explored += tactical_checks + exact_nodes_used
             n_dec.solver_status = solver_status
             n_dec.notes = f"Hybrid fallback -> Trained Neural PUCT MCTS. Exact solver: {solver_status}."
             return n_dec
@@ -316,7 +330,7 @@ class HybridAgent(Agent):
         )
         mm_dec.agent_id = self.agent_id
         mm_dec.decision_time_s = time.perf_counter() - t0
-        mm_dec.nodes_explored += exact_nodes_used
+        mm_dec.nodes_explored += tactical_checks + exact_nodes_used
         mm_dec.solver_status = solver_status
         reason_nn = (
             "no compatible trained neural checkpoint loaded"

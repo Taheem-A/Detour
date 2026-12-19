@@ -155,6 +155,7 @@ class AnalyzeScreen(Screen):
             )
 
         self.status_text = "Running Exact Mathematical Solver..."
+        self._solver_snapshot = state_snap
         self.solver_job.start(_work)
 
     def _start_agent_eval(self) -> None:
@@ -186,6 +187,7 @@ class AnalyzeScreen(Screen):
             )
 
         self.status_text = f"Evaluating position with {self.sel_agent.display}..."
+        self._eval_snapshot = state_snap
         self.eval_job.start(_work)
 
     def _layout(self, w: int, h: int) -> None:
@@ -379,7 +381,7 @@ class AnalyzeScreen(Screen):
 
     def update(self, dt: float) -> None:
         done_s, res_s, err_s = self.solver_job.consume_if_done()
-        if done_s:
+        if done_s and getattr(self, "_solver_snapshot", None) is self.state and not self.solver_job.cancel_token.is_cancelled:
             if err_s:
                 self.status_text = f"Solver error: {err_s.splitlines()[0]}"
             elif res_s is not None:
@@ -387,7 +389,7 @@ class AnalyzeScreen(Screen):
                 self.status_text = res_s.notes
 
         done_e, res_e, err_e = self.eval_job.consume_if_done()
-        if done_e:
+        if done_e and getattr(self, "_eval_snapshot", None) is self.state and not self.eval_job.cancel_token.is_cancelled:
             if err_e:
                 self.status_text = f"Agent error: {err_e.splitlines()[0]}"
             elif res_e is not None:

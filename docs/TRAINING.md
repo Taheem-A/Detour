@@ -7,7 +7,7 @@ Detour implements a complete local AlphaZero-inspired self-play loop (`detour/ne
 1. **Self-Play Generation (`self_play.py`)**: Runs batches of concurrent games on CPU while aggregating PUCT MCTS leaf tensors into single batched forward passes on the RTX 5070 Ti GPU (or optional multi-worker CPU spawn pool when `self_play_workers > 1` on CPU). Applies Dirichlet exploration noise at root nodes and a temperature schedule (`T = 1.0` for `ply < temp_threshold_ply`, greedy argmax thereafter).
 2. **Replay Buffer (`replay_buffer.py`)**: Fixed-capacity circular NumPy buffer storing `(planes, policy, legal_mask, z)` with on-the-fly random 4x $D_2$ symmetry augmentation and compressed `.npz` disk persistence.
 3. **Optimization (`trainer.py`)**: `AdamW` with weight decay, cosine annealing learning-rate schedule, gradient clipping, cross-entropy policy loss over legal-masked logits, MSE value loss, and automatic mixed precision (`torch.amp.autocast` BF16 on RTX 50-series CUDA, FP16+GradScaler on older CUDA, FP32 fallback on CPU).
-4. **Evaluation & Checkpoints (`checkpoint.py`)**: Periodically plays alternating-side games against frozen baseline agents (`v0_random` or `v1_heuristic`), saving `latest.pt`, `best.pt`, `iter_XXXX.pt`, `replay_buffer.npz`, and `metrics.json`.
+4. **Evaluation & Checkpoints (`checkpoint.py`)**: Periodically plays alternating-side games against frozen baseline agents (`v0_random` or `v1_heuristic`), saving `latest.pt`, `best.pt`, `iter_XXXX.pt`, a matching immutable `replay_<generation>.npz`, a convenience `replay_buffer.npz` export, and `metrics.json`.
 
 ---
 
@@ -25,7 +25,7 @@ Detour implements a complete local AlphaZero-inspired self-play loop (`detour/ne
 ## 3. Running, Stopping & Resuming Training
 
 ### Via Desktop GUI
-Open **Train Studio** from the Main Menu, choose a profile (or select an existing checkpoint under *Resume Checkpoint*), click **Start Training**, and monitor live loss, win-rate, throughput, and hardware utilization charts. Click **Safe Stop** at any time to persist a clean resumable checkpoint.
+Open **Train Studio** from the Main Menu, choose a profile (or select an existing checkpoint under *Resume Checkpoint*), click **Start Training**, and monitor live loss, win-rate, throughput, and hardware utilization charts. Click **Safe Stop** to stop at a complete iteration boundary. Incomplete self-play is discarded; an optimizer phase already started completes before publication.
 
 ### Via CLI (Windows PowerShell)
 ```powershell
@@ -39,11 +39,20 @@ Open **Train Studio** from the Main Menu, choose a profile (or select an existin
 .\launch_detour.ps1 train --profile short_experiment --resume checkpoints\<run_dir>\latest.pt --iterations 5
 ```
 
-Press `Ctrl+C` during CLI training to trigger cooperative cancellation (`CancelToken`): the trainer saves `latest.pt` and `replay_buffer.npz` before exiting.
+Press `Ctrl+C` during CLI training to request cooperative cancellation. The previous complete checkpoint remains available during interrupted self-play; an optimizer phase already started finishes its configured updates before stopping. Checkpoint publication writes the generation-specific replay before the checkpoint.
+
+### Checkpoint compatibility and continuation
+
+- Keep the checkpoint and matching `replay_<generation>.npz` in the same directory. `replay_buffer.npz` is a convenience export; resumption uses the recorded generation ID. Resuming a historical generation in its existing run directory creates a fork if it differs from `latest.pt`.
+- Legacy format-1 checkpoints can still be inspected and used for play with weights-only deserialization. A previously trained checkpoint without a verified replay generation cannot be exactly resumed. Do not substitute a newer buffer. The original files remain available.
+- Optimizer and scheduler state must load successfully. Cosine annealing retains its initial T_max and holds the minimum LR after that horizon. Choose the intended schedule length at the beginning of a run; the additional iteration count on resume does not restart the schedule.
+- BF16 is the tested local CUDA path. FP16 scaler state is retained when applicable. A nonfinite loss/gradient halts publication; skipped GradScaler steps do not increment actual update counters. Explicit seeds and saved replay RNG support repeatability, while CUDA kernels, timing and platform details can vary across runs.
+- A run directory is locked while training. Use separate directories for independent experiments.
+- See [TRAINING_READINESS.md](../TRAINING_READINESS.md) for measured 7×7 settings and the current overnight recommendation.
 
 ---
 
-## 4. Hardware Tuning Notes (Measured on RTX 5070 Ti + Ultra 9 275HX)
+## 4. Original implementation hardware tuning notes (historical)
 
 Empirical profiling via `detour profile` demonstrates why **batched inference** is critical:
 - At `batch = 1`, CPU (`1,490 samp/s`) beats unbatched CUDA (`541 samp/s`) due to kernel-launch latency.

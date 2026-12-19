@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 from typing import Any
 
 from detour.engine import (
@@ -29,10 +30,11 @@ class SolvedPositionDB:
         return sqlite3.connect(str(self.db_path), timeout=10.0)
 
     def _init_schema(self) -> None:
-        with self._connect() as conn:
+        # Leave legacy proof records intact for forensic inspection but never query them.
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS solved_positions (
+                CREATE TABLE IF NOT EXISTS solved_positions_v2 (
                     board_size INTEGER NOT NULL,
                     canonical_key TEXT NOT NULL,
                     remaining_plies INTEGER NOT NULL,
@@ -71,20 +73,21 @@ class SolvedPositionDB:
             opt_idx = canonical_state.codec.encode(mapped)
 
         now = datetime.now(timezone.utc).isoformat()
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT INTO solved_positions (
+                INSERT INTO solved_positions_v2 (
                     board_size, canonical_key, remaining_plies, outcome,
                     optimal_action_idx, dtw_plies, nodes_explored, created_utc
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(board_size, canonical_key, remaining_plies)
                 DO UPDATE SET
                     outcome = excluded.outcome,
-                    optimal_action_idx = COALESCE(excluded.optimal_action_idx, solved_positions.optimal_action_idx),
-                    dtw_plies = COALESCE(excluded.dtw_plies, solved_positions.dtw_plies),
+                    optimal_action_idx = excluded.optimal_action_idx,
+                    dtw_plies = excluded.dtw_plies,
                     nodes_explored = excluded.nodes_explored,
                     created_utc = excluded.created_utc
+                WHERE solved_positions_v2.dtw_plies IS NULL OR excluded.dtw_plies IS NOT NULL
                 """,
                 (
                     state.board_size,
@@ -104,11 +107,11 @@ class SolvedPositionDB:
     ) -> ExactSolveResult | None:
         """Look up a proven result for `state`, mapping canonical action back via inverse D2 symmetry."""
         key_str, sym, canonical_state = self._encode_key(state)
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             row = conn.execute(
                 """
                 SELECT outcome, optimal_action_idx, dtw_plies, nodes_explored
-                FROM solved_positions
+                FROM solved_positions_v2
                 WHERE board_size = ? AND canonical_key = ? AND remaining_plies = ?
                 """,
                 (state.board_size, key_str, state.remaining_plies),
@@ -144,16 +147,16 @@ class SolvedPositionDB:
         )
 
     def count(self) -> int:
-        with self._connect() as conn:
-            row = conn.execute("SELECT COUNT(*) FROM solved_positions").fetchone()
+        with closing(self._connect()) as conn, conn:
+            row = conn.execute("SELECT COUNT(*) FROM solved_positions_v2").fetchone()
         return int(row[0]) if row else 0
 
     def summary_stats(self) -> dict[str, Any]:
-        with self._connect() as conn:
+        with closing(self._connect()) as conn, conn:
             rows = conn.execute(
                 """
                 SELECT board_size, outcome, COUNT(*)
-                FROM solved_positions
+                FROM solved_positions_v2
                 GROUP BY board_size, outcome
                 ORDER BY board_size, outcome
                 """

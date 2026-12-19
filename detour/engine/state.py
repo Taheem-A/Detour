@@ -216,6 +216,14 @@ class GameState:
             self.outcome = outcome
             self.terminal_reason = reason
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name not in ("_legal_actions_cache", "_legal_indices_cache") and hasattr(self, name):
+            raise AttributeError("GameState is immutable; construct a new state instead.")
+        object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("GameState is immutable.")
+
     @classmethod
     def initial(cls, config: GameConfig | None = None) -> GameState:
         """Create the canonical starting state for the given configuration."""
@@ -251,6 +259,8 @@ class GameState:
                 raise ValueError(f"Player {idx} position out of bounds: {(r, c)}")
         if p0_pos == p1_pos:
             raise ValueError(f"Players cannot occupy the same square: {p0_pos}")
+        if p0_pos[0] == 0 and p1_pos[0] == n - 1:
+            raise ValueError("Both players cannot have reached their goals in a valid game state.")
         if walls_remaining[0] < 0 or walls_remaining[1] < 0:
             raise ValueError(f"Negative wall inventory: {walls_remaining}")
         if current_player not in (0, 1):
@@ -1060,7 +1070,7 @@ class GameState:
         p0 = (int(data["positions"][0][0]), int(data["positions"][0][1]))
         p1 = (int(data["positions"][1][0]), int(data["positions"][1][1]))
         w = (int(data["walls_remaining"][0]), int(data["walls_remaining"][1]))
-        return cls.custom(
+        state = cls.custom(
             config=cfg,
             p0_pos=p0,
             p1_pos=p1,
@@ -1071,6 +1081,9 @@ class GameState:
             ply=int(data["ply"]),
             validate_structure=True,
         )
+        if data.get("outcome", state.outcome.name) != state.outcome.name or data.get("terminal_reason", state.terminal_reason.value) != state.terminal_reason.value:
+            raise ValueError("Serialized terminal status disagrees with the reconstructed game state.")
+        return state
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), separators=(",", ":"))

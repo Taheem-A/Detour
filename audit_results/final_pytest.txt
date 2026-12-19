@@ -1,0 +1,23 @@
+============================= test session starts =============================
+platform win32 -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0
+rootdir: <audit-workspace>/Detour
+configfile: pyproject.toml
+testpaths: tests
+collected 132 items
+
+tests\test_algorithmic_agents.py ...............                         [ 11%]
+tests\test_benchmark.py ....                                             [ 14%]
+tests\test_cli.py .....                                                  [ 18%]
+tests\test_engine.py ...............................                     [ 41%]
+tests\test_exact_solver.py .......                                       [ 46%]
+tests\test_gui_smoke.py ...                                              [ 49%]
+tests\test_hybrid.py ...                                                 [ 51%]
+tests\test_neural_and_rl.py ..............                               [ 62%]
+tests\test_pretraining_benchmark_audit.py .....                          [ 65%]
+tests\test_pretraining_engine_audit.py .....                             [ 69%]
+tests\test_pretraining_gui_audit.py ....                                 [ 72%]
+tests\test_pretraining_rl_audit.py ........                              [ 78%]
+tests\test_pretraining_solver_audit.py .......................           [ 96%]
+tests\test_symmetry.py .....                                             [100%]
+
+============================ 132 passed in 39.27s =============================
