@@ -30,6 +30,8 @@ def profile_engine_throughput(
     dt = max(1e-9, time.perf_counter() - t0)
     return {
         "board_size": board_size,
+        "movement_ruleset_version": cfg.movement_ruleset_version,
+        "action_schema_version": cfg.action_schema_version,
         "games": num_games,
         "total_plies": plies,
         "elapsed_s": round(dt, 4),
@@ -85,6 +87,8 @@ def profile_neural_inference(
 
     return {
         "board_size": board_size,
+        "movement_ruleset_version": cfg.movement_ruleset_version,
+        "action_schema_version": cfg.action_schema_version,
         "devices_tested": devices,
         "cuda_device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
         "results": results,

@@ -68,3 +68,29 @@ def test_replay_rejects_forged_metadata():
     data['outcome'] = 'WIN_P0'
     with pytest.raises(ValueError, match='Replay outcome'):
         ReplayRecord.from_dict(data).reconstruct_states()
+
+def test_exhaustive_custom_two_by_two_walls_and_pawns():
+    from itertools import permutations, product
+    from detour.solver.reference_solver import ReferencePosition, reference_distance
+    from detour.engine import canonical_board_key
+    cfg = GameConfig(2, 1, 3)
+    cells = list(product(range(2), repeat=2))
+    count = 0
+    for p0, p1 in permutations(cells, 2):
+        if p0[0] == 0 and p1[0] == 1:
+            continue
+        for h, v, w0, w1, turn, ply in product(range(4), range(4), range(2), range(2), range(2), range(4)):
+            ref = ReferencePosition(cfg, (p0, p1), (w0, w1), h, v, turn, ply)
+            if any(reference_distance(ref, p) is None for p in (0, 1)):
+                with pytest.raises(ValueError, match="structural path"):
+                    GameState.custom(cfg, p0, p1, (w0, w1), h, v, turn, ply)
+                continue
+            state = GameState.custom(cfg, p0, p1, (w0, w1), h, v, turn, ply)
+            outcome, reason, actions = reference_rules(ref)
+            assert (state.outcome, state.terminal_reason) == (outcome, reason)
+            assert set(state.legal_actions()) == set(actions)
+            assert canonical_board_key(state)[0][:2] == (2, 2)
+            for action, landing in actions.items():
+                assert ReferencePosition.from_state(state.apply_action(action)) == reference_advance(ref, action, landing)
+            count += 1
+    print(f"Independently validated {count} structurally valid custom 2x2 states")

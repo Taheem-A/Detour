@@ -564,7 +564,8 @@ class GameState:
         """Compute BFS shortest-path distance to player's goal row.
 
         By default (respect_opponent=False), evaluates structural distance ignoring
-        temporary opponent pawn occupancy.
+        temporary opponent pawn occupancy. The tactical variant counts movement
+        turns with the opponent stationary and walls fixed.
         """
         n = self.config.board_size
         geom = self._geom

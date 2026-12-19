@@ -1,0 +1,7 @@
+board_size,walls_per_player,max_plies,starting_player,movement_ruleset_version,action_schema_version,name,games,wins,losses,draws,win_rate,score_rate,score_ci_low,score_ci_high,elo,avg_decision_time_ms,nodes_per_second,simulations_per_second,avg_game_length_plies,budget_summary,total_decision_time_s,total_nodes,total_simulations,total_moves
+7,8,100,0,2,2,V1 — Heuristic,10,9,1,0,0.9,0.9,0.5958,0.9821,1531.1,8.778,7864.7,0.0,17.4,"t=0.12s, d=2, sims=12",0.781209,6144,0,89
+7,8,100,0,2,2,V2 — Minimax (Alpha-Beta),10,9,1,0,0.9,0.9,0.5958,0.9821,1531.1,15.156,19264.4,0.0,17.6,"t=0.12s, d=2, sims=12",1.364072,26278,0,90
+7,8,100,0,2,2,V5 — Hybrid,10,3,4,3,0.3,0.45,0.2014,0.7263,1227.8,13.391,27551.4,790.5,45.8,"t=0.12s, d=2, sims=12",3.066555,84488,2424,229
+7,8,100,0,2,2,V3 — MCTS (UCT),10,4,6,0,0.4,0.4,0.1682,0.6873,1197.3,9.85,5451.3,1183.9,28.5,"t=0.12s, d=2, sims=12",1.398738,7625,1656,142
+7,8,100,0,2,2,V4 — Neural MCTS (PUCT),10,1,6,3,0.1,0.25,0.0809,0.5578,1103.8,74.338,4175.4,160.8,50.4,"t=0.12s, d=2, sims=12",18.658815,77908,3000,251
+7,8,100,0,2,2,V0 — Random,10,0,8,2,0.0,0.1,0.0179,0.4042,1000.0,0.032,30929.4,0.0,45.3,"t=0.12s, d=2, sims=12",0.007242,224,0,224

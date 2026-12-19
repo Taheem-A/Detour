@@ -244,3 +244,22 @@ def test_jump_appears_in_actual_selfplay_policy_and_training_sample(monkeypatch)
     assert np.all(policies[~masks] == 0)
     assert set(values) == {-1, 1}
     assert any(row[int(Direction.DOWN)] == 1 for row in policies)
+
+def test_neural_jump_and_diagonal_policy_permutations():
+    from detour.engine import Action, Direction, ALL_SYMMETRIES, transform_action, transform_state
+    from detour.agents import NeuralMCTSAgent, SearchBudget
+    from detour.neural.encoding import transform_policy_vector
+    for state, action in (
+        (GameState.custom(GameConfig(3, 0, 1), (2, 1), (1, 1), (0, 0)), Action.move(Direction.UP)),
+        (GameState.custom(GameConfig(3, 0, 1), (1, 1), (0, 1), (0, 0), v_walls=1 << 1), Action.move(Direction.UP_LEFT)),
+    ):
+        agent = NeuralMCTSAgent(board_size=3, device="cpu", seed=1)
+        decision, policy = agent.search_with_policy(state, budget=SearchBudget(max_simulations=4))
+        assert decision.action == action
+        jump_mass = policy[state.codec.encode(action)]
+        assert jump_mass > 0
+        for sym in ALL_SYMMETRIES:
+            variant = transform_state(state, sym)
+            transformed = transform_policy_vector(policy, 3, sym)
+            assert transformed[variant.codec.encode(transform_action(action, 3, sym))] == jump_mass
+            assert np.all(transformed[~encode_legal_mask(variant)] == 0)
