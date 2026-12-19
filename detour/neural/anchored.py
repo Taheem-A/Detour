@@ -8,10 +8,10 @@ from pathlib import Path
 
 import numpy as np
 
-from detour.engine import ALL_SYMMETRIES
+from detour.engine import ALL_SYMMETRIES, GameState
 from detour.engine.types import ACTION_SCHEMA_VERSION, MOVEMENT_RULESET_VERSION, require_movement_v2
 from detour.neural.checkpoint import inspect_checkpoint
-from detour.neural.encoding import transform_planes
+from detour.neural.encoding import encode_legal_mask, encode_state, transform_planes
 from detour.neural.expert import load_expert_dataset
 from detour.neural.replay_buffer import ReplayBuffer
 
@@ -30,6 +30,26 @@ def pin_file(path, expected=None):
     if expected is not None and expected != digest:
         raise ValueError(f"Replay source fingerprint mismatch: {path}")
     return path, digest
+
+
+def validate_online_row(planes, mask, value, config):
+    """Reconstruct the encoded active-player state and verify its real legal mask."""
+    n = config.board_size
+    side = 0 if planes[8, 0, 0] == 1 else 1
+    positions = [None, None]
+    positions[side] = tuple(map(int, np.unravel_index(np.argmax(planes[0]), (n, n))))
+    positions[1-side] = tuple(map(int, np.unravel_index(np.argmax(planes[1]), (n, n))))
+    inventory = [0, 0]
+    inventory[side] = round(float(planes[6, 0, 0]) * config.walls_per_player)
+    inventory[1-side] = round(float(planes[7, 0, 0]) * config.walls_per_player)
+    h = sum(1 << int(i) for i in np.flatnonzero(planes[2, :n-1, :].ravel()))
+    v = sum(1 << int(i) for i in np.flatnonzero(planes[3, :, :n-1].ravel()))
+    ply = round((1-float(planes[9, 0, 0])) * config.max_plies)
+    state = GameState.custom(config, *positions, tuple(inventory), h_walls=h, v_walls=v,
+                             current_player=side, ply=ply)
+    if (state.is_terminal or not np.array_equal(encode_state(state), planes)
+            or not np.array_equal(encode_legal_mask(state), mask) or value not in (-1., 0., 1.)):
+        raise ValueError("Online replay has incompatible encoded state, legal mask or terminal value.")
 
 
 class ExpertReplay:
@@ -148,10 +168,13 @@ class SourcedReplay:
                 or file_sha(path) != checkpoint_sha or file_sha(replay) != replay_sha):
             raise ValueError("Historical replay configuration or content changed.")
         eligible = []
+        game_config = config.make_game_config()
         for old in old_sources:
             data = old.snapshot()
-            eligible.extend((data["planes"][i], data["policies"][i], data["masks"][i], data["values"][i])
-                            for i, plane in enumerate(data["planes"]) if self._allowed(plane))
+            for plane, policy, mask, value in zip(data["planes"], data["policies"], data["masks"], data["values"]):
+                validate_online_row(plane, mask, value, game_config)
+                if self._allowed(plane):
+                    eligible.append((plane, policy, mask, value))
         if not eligible:
             raise ValueError("Historical replay contains no eligible positions.")
         buf = ReplayBuffer(len(eligible), self.board_size, seed=config.seed + 3)
@@ -234,6 +257,7 @@ class SourcedReplay:
         temporary.replace(target)
 
     def restore(self, path, generation):
+        game_config = self.config.make_game_config()
         with np.load(path, allow_pickle=False) as data:
             require_movement_v2({name: int(data[name]) for name in
                                  ("movement_ruleset_version", "action_schema_version")}, "sourced replay")
@@ -254,6 +278,9 @@ class SourcedReplay:
                     restored = ReplayBuffer.from_snapshot(fields, expected_generation=generation)
                     if restored.capacity != self.capacity or restored.board_size != self.board_size:
                         raise ValueError("Sourced replay dimensions differ.")
-                    if any(not self._allowed(plane) for plane in restored.snapshot()["planes"]):
-                        raise ValueError("Online replay contains a held-out expert position.")
+                    snapshot = restored.snapshot()
+                    for plane, mask, value in zip(snapshot["planes"], snapshot["masks"], snapshot["values"]):
+                        validate_online_row(plane, mask, value, game_config)
+                        if not self._allowed(plane):
+                            raise ValueError("Online replay contains a held-out expert position.")
                     self.buffers[key] = restored

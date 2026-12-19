@@ -64,6 +64,12 @@ def test_immutable_expert_and_sampling_fallback(anchored_config, tmp_path):
         np.testing.assert_array_equal(expected, actual)
     with pytest.raises(ValueError, match="generation"):
         restored.restore(path, "wrong")
+    from detour.neural.anchored import validate_online_row
+    plane, policy, mask, value = expert.train[0]
+    bad_mask = mask.copy()
+    bad_mask[np.flatnonzero(~mask)[0]] = True
+    with pytest.raises(ValueError, match="legal mask"):
+        validate_online_row(plane, bad_mask, value, cfg.make_game_config())
 
 
 def test_exact_resume_optimizer_scheduler_and_sources(anchored_config, tmp_path):
