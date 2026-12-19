@@ -139,6 +139,8 @@ class ExactSolver:
             key, sym = canonical_board_key(state, include_horizon=True)
             return key, int(sym)
         key = (
+            state.config.movement_ruleset_version,
+            state.config.action_schema_version,
             state.board_size,
             state.config.walls_per_player,
             state.config.max_plies,
@@ -177,13 +179,13 @@ class ExactSolver:
         if state.walls_remaining[me] > 0:
             _, opp_h, opp_v = state._bitboard_shortest_path_edge_masks(opp)
 
+        landings = state.movement_destinations()
+
         def score(idx: int) -> int:
             if idx == hint_idx:
                 return 100_000
-            if idx < 4:
-                act = codec.decode(idx)
-                assert act.direction is not None
-                nr = my_r + act.direction.delta[0]
+            if idx < h_off:
+                nr, _ = landings[codec.decode(idx)]
                 if nr == goal_row:
                     return 50_000
                 return 20_000 - abs(nr - goal_row) * 100
@@ -201,7 +203,7 @@ class ExactSolver:
         inventories, every cell has graph degree >= 2, so the single opponent pawn can
         never immobilize the active player. Thus reaching the goal row is the sole win
         mechanism, and if neither player can reach their goal row within remaining_plies,
-        a draw is mathematically guaranteed.
+        a draw is mathematically guaranteed. The conservative turn bound is ceil(row distance / 2).
         """
         if (
             state.board_size < 3
@@ -212,8 +214,9 @@ class ExactSolver:
             return False
         me = state.current_player
         opp = 1 - me
-        d_me = abs(state.positions[me][0] - state.config.goal_row(me))
-        d_opp = abs(state.positions[opp][0] - state.config.goal_row(opp))
+        # Each movement traverses at most two rows, even with a straight jump.
+        d_me = (abs(state.positions[me][0] - state.config.goal_row(me)) + 1) // 2
+        d_opp = (abs(state.positions[opp][0] - state.config.goal_row(opp)) + 1) // 2
         rem = state.remaining_plies
         return (2 * d_me - 1 > rem) and (2 * d_opp > rem)
 

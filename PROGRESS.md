@@ -132,3 +132,10 @@ The original implementation recommended the following research workflows. For cu
 
 - V1 keeps structural wall/bottleneck features and uses stationary-opponent tactical BFS, actual mobility and one-turn threats. Horizon estimates now allow two structural edges per movement. V2 orders movement using resolved landings; V3 matches the tactical route's first landing to a legal action. TT config identity includes both versions.
 - Algorithmic agent regressions, including winning jumps/fallbacks and guided rollouts: **17 passed in 4.20 s**.
+
+## Movement v2 — J3
+
+- Exact solver move ordering uses landing rows. The no-wall horizon draw proof uses the conservative ceil(row distance / 2) lower bound on movement turns; no-action impossibility still follows from degree ≥ 2 with no walls. All other proof, horizon, resource and perspective semantics remain covered.
+- Independent explicit-edge graph rules and independent position transitions drive brute-force WDL and witness/DTW verification. Exhaustive reachable domains: 2×2, 1 wall, 5 plies (76); 3×3, 0 walls, 7 plies (106); 3×3, 1 wall, 4 plies (1,359); graph equivalents include alternate starting player. Fresh/reused, symmetry/non-symmetry, WDL and DTW/all-optimal checks passed; persistent and V2 proof checks also passed across the first two domains and custom tactical states.
+- Solver/graph suites: 39 passed in 6.30 s. Expanded solver audit: 27 passed in 8.72 s. Historical `solved_positions` and `solved_positions_v2` tables remain intact; v2 movement proofs use `solved_positions_movement_v2`. The former no-jump forced-loss fixture is an immediate jump win; a new forced-loss fixture preserves DTW/WDL database regression coverage.
+- These finite checks establish agreement in the tested domains only.
