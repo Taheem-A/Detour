@@ -10,6 +10,7 @@ from typing import Any
 import torch
 
 from detour.engine import GameConfig
+from detour.engine.types import MOVEMENT_RULESET_VERSION, ACTION_SCHEMA_VERSION, require_movement_v2
 from detour.neural.network import DetourResNet, NetworkConfig, resolve_torch_device
 
 
@@ -34,6 +35,8 @@ class CheckpointMetadata:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "movement_ruleset_version": MOVEMENT_RULESET_VERSION,
+            "action_schema_version": ACTION_SCHEMA_VERSION,
             "network_config": self.network_config.to_dict(),
             "game_config": self.game_config.to_dict(),
             "iteration": self.iteration,
@@ -50,6 +53,7 @@ class CheckpointMetadata:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CheckpointMetadata:
+        require_movement_v2(data, "checkpoint metadata")
         return cls(
             network_config=NetworkConfig.from_dict(data["network_config"]),
             game_config=GameConfig.from_dict(data["game_config"]),
@@ -76,10 +80,12 @@ def save_checkpoint(
     scaler: Any | None = None,
 ) -> Path:
     """Save a complete resumable checkpoint safely via atomic temp-file replacement."""
+    if model.config != metadata.network_config or metadata.game_config.board_size != model.config.board_size:
+        raise ValueError("Checkpoint model and metadata configurations disagree.")
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
-        "format_version": 2,
+        "format_version": 3,
         "metadata": metadata.to_dict(),
         "model_state_dict": model.state_dict(),
         "optimizer_state_dict": optimizer.state_dict() if optimizer is not None else None,
@@ -104,8 +110,8 @@ def load_checkpoint(
         else resolve_torch_device(device)
     )
     payload = torch.load(Path(path), map_location=dev, weights_only=True)
-    if payload.get("format_version") not in (1, 2):
-        raise ValueError("Unsupported checkpoint format version.")
+    if payload.get("format_version") != 3:
+        raise ValueError("Incompatible checkpoint: movement v2 requires format 3. Use the original no-jump checkout or train a fresh checkpoint.")
     meta = CheckpointMetadata.from_dict(payload["metadata"])
     model = DetourResNet(meta.network_config).to(dev)
     model.load_state_dict(payload["model_state_dict"])
@@ -116,8 +122,8 @@ def load_checkpoint(
 def inspect_checkpoint(path: str | Path) -> CheckpointMetadata:
     """Read checkpoint metadata on CPU without initializing CUDA."""
     payload = torch.load(Path(path), map_location="cpu", weights_only=True)
-    if payload.get("format_version") not in (1, 2):
-        raise ValueError("Unsupported checkpoint format version.")
+    if payload.get("format_version") != 3:
+        raise ValueError("Incompatible checkpoint: movement v2 requires format 3. Use the original no-jump checkout or train a fresh checkpoint.")
     return CheckpointMetadata.from_dict(payload["metadata"])
 
 

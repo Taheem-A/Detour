@@ -139,3 +139,8 @@ The original implementation recommended the following research workflows. For cu
 - Independent explicit-edge graph rules and independent position transitions drive brute-force WDL and witness/DTW verification. Exhaustive reachable domains: 2×2, 1 wall, 5 plies (76); 3×3, 0 walls, 7 plies (106); 3×3, 1 wall, 4 plies (1,359); graph equivalents include alternate starting player. Fresh/reused, symmetry/non-symmetry, WDL and DTW/all-optimal checks passed; persistent and V2 proof checks also passed across the first two domains and custom tactical states.
 - Solver/graph suites: 39 passed in 6.30 s. Expanded solver audit: 27 passed in 8.72 s. Historical `solved_positions` and `solved_positions_v2` tables remain intact; v2 movement proofs use `solved_positions_movement_v2`. The former no-jump forced-loss fixture is an immediate jump win; a new forced-loss fixture preserves DTW/WDL database regression coverage.
 - These finite checks establish agreement in the tested domains only.
+
+## Movement v2 — J4
+
+- Neural output and replay dimensions now derive from the codec. Network and training configurations carry explicit movement/action versions; checkpoint format 3 and replay-buffer metadata reject older artifacts before accepting their indices or weights. Existing generation-matched snapshots and optimizer resumption retained.
+- Neural/RL/V5 suites: **27 passed in 31.60 s**, including scripted self-play with a winning straight jump recorded in policy and value targets, strict illegal mass, replay samples and legacy rejection.
