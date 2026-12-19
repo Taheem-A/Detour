@@ -131,6 +131,12 @@ def _cmd_train(args: argparse.Namespace) -> int:
         "batch_games": "self_play_batch_games", "replay_capacity": "replay_buffer_capacity",
         "batch_size": "batch_size", "train_steps": "train_steps_per_iteration",
         "learning_rate": "learning_rate", "archive_interval": "archive_interval",
+        "min_learning_rate": "min_learning_rate", "lr_schedule": "learning_rate_schedule",
+        "schedule_iterations": "schedule_iterations", "policy_loss_weight": "policy_loss_weight",
+        "value_loss_weight": "value_loss_weight", "expert_policy_weight": "expert_policy_weight",
+        "expert_value_weight": "expert_value_weight", "expert_dataset": "expert_dataset",
+        "historical_checkpoint": "historical_checkpoint", "diagnostic_interval": "diagnostic_interval",
+        "exact_dataset": "exact_dataset",
         "opponent_depth": "mixed_depth", "opponent_nodes": "mixed_opponent_nodes",
         "opening_plies": "mixed_opening_plies", "tactical_search": "tactical_search",
         "root_noise": "root_noise_mode",
@@ -145,6 +151,10 @@ def _cmd_train(args: argparse.Namespace) -> int:
         cfg.eval_interval = 0
         if args.tactical_search is None:
             cfg.tactical_search = True
+    if args.replay_source:
+        if len({source for source, _ in args.replay_source}) != len(args.replay_source):
+            raise ValueError("Replay source weights must be unique per source.")
+        cfg.replay_proportions = {source: float(weight) for source, weight in args.replay_source}
     if resume_path is not None:
         previous = TrainingConfig.from_dict(stored).to_dict()
         current = cfg.to_dict()
@@ -434,6 +444,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--batch-size", type=int, default=None)
     p_train.add_argument("--train-steps", type=int, default=None)
     p_train.add_argument("--learning-rate", type=float, default=None)
+    p_train.add_argument("--min-learning-rate", type=float, default=None)
+    p_train.add_argument("--lr-schedule", choices=("cosine", "constant"), default=None)
+    p_train.add_argument("--schedule-iterations", type=int, default=None)
+    p_train.add_argument("--policy-loss-weight", type=float, default=None)
+    p_train.add_argument("--value-loss-weight", type=float, default=None)
+    p_train.add_argument("--expert-policy-weight", type=float, default=None)
+    p_train.add_argument("--expert-value-weight", type=float, default=None)
+    p_train.add_argument("--expert-dataset", default=None)
+    p_train.add_argument("--historical-checkpoint", default=None)
+    p_train.add_argument("--exact-dataset", default=None)
+    p_train.add_argument("--replay-source", nargs=2, action="append", metavar=("SOURCE", "WEIGHT"),
+                         help="Repeat for expert, self_play, competent, historical, exact; separate from --opponent.")
+    p_train.add_argument("--diagnostic-interval", type=int, default=None)
     p_train.add_argument("--archive-interval", type=int, default=None)
     p_train.add_argument("--eval-interval", type=int, default=None)
     p_train.add_argument("--eval-opponent", choices=["v0_random", "v1_heuristic"], default=None)

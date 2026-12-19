@@ -87,6 +87,8 @@ def _gauntlet(args):
     candidates = [Opponent.parse(spec) for spec in args.candidates]
     opponents = [Opponent.parse(spec) for spec in args.opponents]
     excluded = excluded_families(args.expert_dataset, args.training_metrics)
+    for path in args.exclude_report or []:
+        excluded.update(row["family"] for row in json.loads(Path(path).read_text(encoding="utf-8"))["openings"])
     if args.champion_dir:
         directory = Path(args.champion_dir)
         current = json.loads((directory / "champion.json").read_text(encoding="utf-8"))
@@ -130,6 +132,52 @@ def _cleanup(args):
 
 
 def register_research_commands(sub):
+    parser = sub.add_parser("expert-gradients", help="Measure policy/value gradient interactions on shared features.")
+    parser.add_argument("--dataset", required=True)
+    parser.add_argument("--mixed-checkpoint", required=True)
+    parser.add_argument("--checkpoints", nargs="+", required=True, help="LABEL=PATH")
+    parser.add_argument("--output", required=True)
+    _device(parser)
+    parser.set_defaults(func=_expert_gradients)
+    parser = sub.add_parser("exact-data", help="Generate independently checked synthetic endgame supervision.")
+    _board_options(parser)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--count", type=int, default=128)
+    parser.add_argument("--seed", type=int, default=7301)
+    parser.set_defaults(func=_exact_data)
+    parser = sub.add_parser("compare-expert", help="Select against the immutable experimental expert baseline.")
+    parser.add_argument("--report", required=True)
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--baseline", default="expert")
+    parser.add_argument("--simulations", type=int, default=96)
+    parser.add_argument("--min-families", type=int, default=12)
+    parser.add_argument("--max-reference-regression", type=float, default=.05)
+    parser.add_argument("--max-tactical-regression", type=float, default=.10)
+    parser.add_argument("--output", required=True)
+    parser.set_defaults(func=_compare_expert)
+    parser = sub.add_parser("expert-audit", help="Compare checkpoint policy/value predictions on held-out expert data.")
+    parser.add_argument("--dataset", required=True)
+    parser.add_argument("--checkpoints", nargs="+", required=True, help="LABEL=PATH; first is reference.")
+    parser.add_argument("--legacy-replay", action="append", default=[], help="LABEL=PATH with original mixed replay.")
+    parser.add_argument("--search-probe", default=None, help="Original mixed checkpoint to probe on realized positions.")
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--simulations", type=int, default=96)
+    _device(parser)
+    parser.set_defaults(func=_expert_audit)
+    parser = sub.add_parser("expert-ablation", help="Run controlled expert replay and learning-rate ablation.")
+    parser.add_argument("--initial", required=True)
+    parser.add_argument("--dataset", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--base-metrics", default=None)
+    parser.add_argument("--iterations", type=int, default=10)
+    parser.add_argument("--schedule-iterations", type=int, default=25)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--games", type=int, default=8)
+    parser.add_argument("--simulations", type=int, default=48)
+    parser.add_argument("--steps", type=int, default=30)
+    _device(parser)
+    parser.set_defaults(func=_ablation)
+
     parser = sub.add_parser("diagnose", help="Diagnose neural policy, value and search against V1.")
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--output", required=True)
@@ -182,6 +230,8 @@ def register_research_commands(sub):
     parser.add_argument("--champion-dir", default=None)
     parser.add_argument("--expert-dataset", action="append", default=None)
     parser.add_argument("--training-metrics", action="append", default=None)
+    parser.add_argument("--exclude-report", action="append", default=None,
+                        help="Exclude opening families used in earlier evaluations.")
     parser.add_argument("--families", type=int, default=12)
     parser.add_argument("--opening-plies", type=int, default=4)
     parser.add_argument("--seed", type=int, default=982451653)
@@ -213,3 +263,56 @@ def register_research_commands(sub):
     parser.add_argument("--protect", nargs="*", default=[])
     parser.add_argument("--apply", action="store_true", help="Delete eligible files in a managed new run.")
     parser.set_defaults(func=_cleanup)
+
+
+def _ablation(args):
+    from detour.neural.ablation import run_ablation
+    _print(run_ablation(args.initial, args.dataset, args.output_dir, iterations=args.iterations,
+                        schedule_iterations=args.schedule_iterations, seed=args.seed, device=args.device,
+                        base_metrics=args.base_metrics, games=args.games, simulations=args.simulations,
+                        steps=args.steps))
+    return 0
+
+
+def _expert_audit(args):
+    from detour.neural.anchor_diagnostics import audit_checkpoints, inspect_legacy_replay, probe_search
+    from detour.neural.gauntlet import write_report
+    report = audit_checkpoints(args.dataset, dict(spec.split("=", 1) for spec in args.checkpoints),
+                               device=args.device, simulations=args.simulations)
+    report["legacy_replay"] = {label: inspect_legacy_replay(path)
+                               for label, path in (spec.split("=", 1) for spec in args.legacy_replay)}
+    if args.search_probe:
+        report["search_probe"] = probe_search(args.checkpoints[0].split("=", 1)[1], args.search_probe,
+                                              device=args.device)
+    write_report(args.output, report)
+    return 0
+
+
+def _compare_expert(args):
+    from detour.neural.model_selection import compare_to_expert
+    from detour.neural.gauntlet import write_report
+    report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    decision = compare_to_expert(report, args.candidate, args.baseline, simulations=args.simulations,
+                                 min_families=args.min_families,
+                                 max_reference_regression=args.max_reference_regression,
+                                 max_tactical_regression=args.max_tactical_regression)
+    write_report(args.output, decision)
+    _print(decision)
+    return 0
+
+
+def _exact_data(args):
+    from detour.neural.exact_data import generate_exact_dataset
+    result = generate_exact_dataset(args.output, _config(args), count=args.count, seed=args.seed)
+    _print({"positions": len(result["records"]), "output": args.output})
+    return 0
+
+
+def _expert_gradients(args):
+    from detour.neural.anchor_diagnostics import gradient_probe
+    from detour.neural.gauntlet import write_report
+    report = gradient_probe(args.dataset, args.mixed_checkpoint,
+                            dict(spec.split("=", 1) for spec in args.checkpoints), device=args.device)
+    write_report(args.output, report)
+    _print(report)
+    return 0

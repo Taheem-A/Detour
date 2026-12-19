@@ -237,6 +237,7 @@ def _pretrain_expert(dataset, output, *, architecture="compact", epochs=6, steps
     cfg = TrainingConfig(board_size=config.board_size, walls_per_player=config.walls_per_player,
                          max_plies=config.max_plies, architecture_preset=architecture, seed=seed,
                          iterations=epochs, batch_size=batch_size, learning_rate=learning_rate,
+                         min_learning_rate=min(1e-4, learning_rate),
                          replay_buffer_capacity=len(train), device=device, eval_interval=0)
     trainer = SelfPlayTrainer(cfg, out)
     trainer.replay_buffer.extend(train)
