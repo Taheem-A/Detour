@@ -42,6 +42,14 @@ class TrainingConfig:
     eval_games: int = 6
     eval_simulations: int = 40
     eval_opponent: str = "v0_random"  # "v0_random" or "v1_heuristic"
+    root_noise_mode: str = "uniform_actions"
+    tactical_search: bool = False  # False preserves the original lockstep method
+    opponent_pool: dict[str, float] | None = None
+    opponent_fingerprints: dict[str, str] | None = None
+    mixed_opening_plies: int = 4
+    mixed_depth: int = 2
+    mixed_opponent_nodes: int = 500
+    archive_interval: int = 1
     device: str = "auto"
     seed: int = 42
     run_name: str = "detour_run"
@@ -78,6 +86,28 @@ class TrainingConfig:
 def get_training_profile(name: str, *, board_size: int | None = None) -> TrainingConfig:
     """Return a named training preset tuned for local RTX 5070 Ti + 24-thread CPU hardware."""
     key = name.lower().strip()
+    if key.startswith("guided_"):
+        base = {"guided_smoke": "smoke_test", "guided_short": "short_experiment",
+                "guided_medium": "extended", "guided_overnight": "overnight"}.get(key)
+        if base is not None:
+            cfg = get_training_profile(base, board_size=board_size)
+            cfg.profile_name = cfg.run_name = key
+            cfg.opponent_pool = {"self": 0.5, "v1": 0.25, "v2": 0.25}
+            cfg.tactical_search = True
+            cfg.root_noise_mode = "action_type"
+            cfg.eval_interval = 0  # held-out gauntlet and champion selection are separate
+            cfg.architecture_preset = "compact"
+            cfg.archive_interval = 10
+            # The mixed generator uses per-game search; keep the first curriculum
+            # deliberately bounded until it is benchmarked at larger scale.
+            if key != "guided_smoke":
+                cfg.games_per_iteration = 8
+                cfg.mcts_simulations = 48
+                cfg.train_steps_per_iteration = 30
+                cfg.replay_buffer_capacity = 30_000
+                cfg.batch_size = 128
+            return cfg
+
     if key == "smoke_test":
         cfg = TrainingConfig(
             profile_name="smoke_test",
@@ -173,7 +203,7 @@ def get_training_profile(name: str, *, board_size: int | None = None) -> Trainin
         )
 
     raise ValueError(
-        f"Unknown training profile {name!r}. Expected: smoke_test, short_experiment, extended, overnight."
+        f"Unknown training profile {name!r}. Expected one of TRAINING_PROFILE_NAMES (legacy or guided)."
     )
 
 
@@ -182,4 +212,8 @@ TRAINING_PROFILE_NAMES: tuple[str, ...] = (
     "short_experiment",
     "extended",
     "overnight",
+    "guided_smoke",
+    "guided_short",
+    "guided_medium",
+    "guided_overnight",
 )

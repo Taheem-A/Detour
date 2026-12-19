@@ -1,4 +1,4 @@
-"""Command-line interface for Detour — GUI, headless play, training, benchmarking, solving, and profiling."""
+"""Command-line interface for Detour â€” GUI, headless play, training, benchmarking, solving, and profiling."""
 
 from __future__ import annotations
 
@@ -103,25 +103,54 @@ def _cmd_play(args: argparse.Namespace) -> int:
 def _cmd_train(args: argparse.Namespace) -> int:
     paths = WorkspacePaths()
     paths.ensure_dirs()
-    cfg = get_training_profile(args.profile, board_size=args.board_size)
-    if args.arch:
-        cfg.architecture_preset = args.arch
-    if args.iterations is not None:
-        cfg.iterations = args.iterations
-    if args.games_per_iter is not None:
-        cfg.games_per_iteration = args.games_per_iter
-    if args.sims is not None:
-        cfg.mcts_simulations = args.sims
-    if args.walls is not None:
-        cfg.walls_per_player = args.walls
-    if args.max_plies is not None:
-        cfg.max_plies = args.max_plies
-    if args.workers is not None:
-        cfg.self_play_workers = args.workers
-    cfg.device = args.device
-    cfg.seed = args.seed
-
+    from detour.neural import inspect_checkpoint, TrainingConfig
     resume_path = Path(args.resume) if args.resume else None
+    init_path = Path(args.init_weights) if args.init_weights else None
+    if resume_path is not None:
+        meta = inspect_checkpoint(resume_path)
+        stored = meta.training_config
+        if stored is None:
+            metrics = resume_path.parent / "metrics.json"
+            if metrics.exists():
+                stored = json.loads(metrics.read_text(encoding="utf-8"))["config"]
+            else:
+                raise ValueError("Legacy exact resume requires the original run metrics/configuration.")
+        cfg = TrainingConfig.from_dict(stored)
+    else:
+        cfg = get_training_profile(args.profile or "smoke_test", board_size=args.board_size)
+        if init_path is not None:
+            meta = inspect_checkpoint(init_path)
+            cfg.board_size = meta.game_config.board_size
+            cfg.walls_per_player = meta.game_config.walls_per_player
+            cfg.max_plies = meta.game_config.max_plies
+            cfg.architecture_preset = meta.network_config.preset_name
+    options = {
+        "board_size": "board_size", "walls": "walls_per_player", "max_plies": "max_plies",
+        "arch": "architecture_preset", "iterations": "iterations", "games_per_iter": "games_per_iteration",
+        "sims": "mcts_simulations", "workers": "self_play_workers", "device": "device", "seed": "seed",
+        "batch_games": "self_play_batch_games", "replay_capacity": "replay_buffer_capacity",
+        "batch_size": "batch_size", "train_steps": "train_steps_per_iteration",
+        "learning_rate": "learning_rate", "archive_interval": "archive_interval",
+        "opponent_depth": "mixed_depth", "opponent_nodes": "mixed_opponent_nodes",
+        "opening_plies": "mixed_opening_plies", "tactical_search": "tactical_search",
+        "root_noise": "root_noise_mode",
+        "eval_interval": "eval_interval", "eval_opponent": "eval_opponent",
+    }
+    for arg, field in options.items():
+        value = getattr(args, arg)
+        if value is not None:
+            setattr(cfg, field, value)
+    if args.opponent:
+        cfg.opponent_pool = {spec: float(weight) for spec, weight in args.opponent}
+        cfg.eval_interval = 0
+        if args.tactical_search is None:
+            cfg.tactical_search = True
+    if resume_path is not None:
+        previous = TrainingConfig.from_dict(stored).to_dict()
+        current = cfg.to_dict()
+        changes = [key for key in previous if key != "iterations" and previous[key] != current[key]]
+        if changes:
+            raise ValueError("Incompatible exact resume options: " + ", ".join(changes))
     if args.output_dir:
         out_dir = Path(args.output_dir)
     elif resume_path is not None and resume_path.exists():
@@ -134,12 +163,12 @@ def _cmd_train(args: argparse.Namespace) -> int:
     prev_handler = signal.getsignal(signal.SIGINT)
 
     def _on_sigint(_sig, _frame) -> None:
-        print("\n[Detour] Interrupt received — finishing step and saving checkpoint safely...")
+        print("\n[Detour] Interrupt received â€” finishing step and saving checkpoint safely...")
         cancel_token.cancel()
 
     signal.signal(signal.SIGINT, _on_sigint)
     try:
-        trainer = SelfPlayTrainer(cfg, out_dir, resume_from=resume_path)
+        trainer = SelfPlayTrainer(cfg, out_dir, resume_from=resume_path, initialize_from=init_path)
         print(
             f"Training DetourResNet ({cfg.architecture_preset}, {trainer.model.parameter_count():,} params) "
             f"on {trainer.device} | board={cfg.board_size}x{cfg.board_size} | output={out_dir}"
@@ -160,7 +189,7 @@ def _cmd_train(args: argparse.Namespace) -> int:
         )
         print(
             f"Done (interrupted={res.interrupted}). Latest checkpoint: {res.latest_checkpoint} "
-            f"| Best checkpoint: {res.best_checkpoint}"
+            f"| Legacy best: {res.best_checkpoint if res.best_checkpoint.exists() else 'disabled (use gauntlet and promote)'}"
         )
         return 0
     finally:
@@ -349,7 +378,7 @@ def _cmd_profile(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="detour",
-        description=f"Detour v{__version__} — {__tagline__} (Game & AI Research Platform)",
+        description=f"Detour v{__version__} â€” {__tagline__} (Game & AI Research Platform)",
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -380,7 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # train
     p_train = sub.add_parser("train", help="Run or resume AlphaZero-style self-play training.")
-    p_train.add_argument("--profile", default="smoke_test", choices=list(TRAINING_PROFILE_NAMES))
+    p_train.add_argument("--profile", default=None, choices=list(TRAINING_PROFILE_NAMES))
     p_train.add_argument("--board-size", type=int, default=None)
     p_train.add_argument("--walls", type=int, default=None)
     p_train.add_argument("--max-plies", type=int, default=None)
@@ -389,9 +418,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--games-per-iter", type=int, default=None)
     p_train.add_argument("--sims", type=int, default=None)
     p_train.add_argument("--workers", type=int, default=None)
-    p_train.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
-    p_train.add_argument("--seed", type=int, default=42)
+    p_train.add_argument("--device", default=None, choices=["auto", "cuda", "cpu"])
+    p_train.add_argument("--seed", type=int, default=None)
     p_train.add_argument("--resume", default=None, help="Path to checkpoint .pt to resume from")
+    p_train.add_argument("--init-weights", default=None, help="Initialize weights with fresh optimizer, counters and replay.")
+    p_train.add_argument("--opponent", nargs=2, action="append", metavar=("SPEC", "WEIGHT"),
+                         help="Repeat for self/current/v0/v1/v2/v3 or NAME=CHECKPOINT.")
+    p_train.add_argument("--root-noise", choices=["uniform_actions", "action_type"], default=None)
+    p_train.add_argument("--tactical-search", action=argparse.BooleanOptionalAction, default=None)
+    p_train.add_argument("--opening-plies", type=int, default=None)
+    p_train.add_argument("--opponent-depth", type=int, default=None)
+    p_train.add_argument("--opponent-nodes", type=int, default=None)
+    p_train.add_argument("--batch-games", type=int, default=None)
+    p_train.add_argument("--replay-capacity", type=int, default=None)
+    p_train.add_argument("--batch-size", type=int, default=None)
+    p_train.add_argument("--train-steps", type=int, default=None)
+    p_train.add_argument("--learning-rate", type=float, default=None)
+    p_train.add_argument("--archive-interval", type=int, default=None)
+    p_train.add_argument("--eval-interval", type=int, default=None)
+    p_train.add_argument("--eval-opponent", choices=["v0_random", "v1_heuristic"], default=None)
     p_train.add_argument("--output-dir", default=None)
     p_train.set_defaults(func=_cmd_train)
 
@@ -447,6 +492,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof.add_argument("--json", action="store_true")
     p_prof.set_defaults(func=_cmd_profile)
 
+    from detour.neural.research_cli import register_research_commands
+    register_research_commands(sub)
     return parser
 
 

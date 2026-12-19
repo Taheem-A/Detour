@@ -1,5 +1,11 @@
 # Detour — Benchmarking & Research Guide
 
+## Neural gauntlets and competency
+
+The gauntlet command evaluates named checkpoint candidates against V0–V3, other checkpoints and an optional current champion. Each distinct legal opening family is played twice with exchanged seats. The report includes all game traces, unique trace counts, W/D/L, movement/wall decisions, timing, simulations, nodes, process/GPU resource data and exact/heuristic competency results. Opening-family bootstrap intervals are suppressed below ten families. Pass repeatable --expert-dataset and --training-metrics to exclude recorded training families, and --sims 48 96 for multiple budgets. Use a separate evaluation seed and held-out families. The [overhaul report](NEURAL_TRAINING_OVERHAUL.md) contains the measured pilot and commands.
+
+The original tournament framework remains available as described below. Repeated deterministic game traces can be highly correlated; its descriptive Wilson intervals and regularized Elo estimates should not be interpreted as independent evidence without varied openings.
+
 ## 1. Fair Experimental Comparisons
 
 Detour's benchmarking framework (`detour/benchmark/`) enforces reproducible, transparent agent comparisons:

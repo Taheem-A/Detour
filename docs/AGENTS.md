@@ -68,7 +68,7 @@ All six agents implement the unified `Agent` interface (`detour/agents/base.py`)
 - **Strategy:** AlphaZero-inspired PUCT tree search:
   $$\text{PUCT}(s, a) = Q(s, a) + c_{\text{puct}} \cdot P_\theta(s, a) \cdot \frac{\sqrt{N(s)}}{1 + N(s, a)}$$
   guided by `DetourResNet` legal-masked policy priors $P_\theta$ and value estimates $v_\theta \in [-1, +1]$.
-- **Search Features:** Virtual-loss batched leaf evaluation (`eval_batch_size`), optional Dirichlet root noise during training, temperature-controlled move sampling, exact terminal leaf overrides, and visit-count policy target extraction.
+- **Search Features:** Exact immediate terminal wins, exclusion of avoidable immediate opponent goal arrivals, lazy legal successor materialization, shared PUCT statistics with self-play, configurable category-balanced training root noise, and virtual-loss batched leaf evaluation (`eval_batch_size`), optional Dirichlet root noise during training, temperature-controlled move sampling, exact terminal leaf overrides, and visit-count policy target extraction.
 - **Untrained Model Disclosure:** Whenever initialized without a trained checkpoint (`is_trained == False`), `decision.is_untrained_model` is `True`, the GUI renders a prominent warning badge `"UNTRAINED MODEL (RANDOM WEIGHTS)"`, and decision notes explicitly state that random weights are not a strong AI.
 
 ---
