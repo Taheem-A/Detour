@@ -271,3 +271,20 @@ class TestStrengthProgressionSmoke:
                 if state.winner == ch_player:
                     wins += 1
             assert wins >= 3, f"{challenger_name} won only {wins}/{games} vs V0 Random"
+
+@pytest.mark.parametrize("direction", [Direction.UP, Direction.UP_LEFT])
+def test_agents_and_rollout_recognize_winning_landings(direction):
+    cfg = GameConfig(3, 0, 1)
+    if direction == Direction.UP:
+        state = GameState.custom(cfg, (2, 1), (1, 1), (0, 0))
+    else:
+        # Block the other side of the boundary opponent.
+        state = GameState.custom(cfg, (1, 1), (0, 1), (0, 0), v_walls=1 << 1)
+    action = Action.move(direction)
+    assert HeuristicEvaluator().extract_features(state).my_can_finish_in_horizon
+    for agent in (HeuristicAgent(), MinimaxAgent(), MCTSAgent()):
+        decision = agent.select_action(state, SearchBudget(max_depth=1, max_simulations=8, time_limit_s=1.0))
+        assert decision.action == action
+        assert decision.proof_status == ProofStatus.PROVEN_WIN
+    assert MCTSAgent(rollout_epsilon=0)._rollout_action(state) == action
+    assert state.is_legal_action(RandomAgent(seed=2).select_action(state).action)

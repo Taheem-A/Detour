@@ -127,3 +127,8 @@ The original implementation recommended the following research workflows. For cu
 
 - Implemented eight movement indices, shared landing resolution, terminal handling, tactical BFS and versioned identity, Zobrist salt, symmetry keys and replay configuration.
 - Engine/symmetry/targeted movement tests: **42 passed in 1.13 s**. The former three-sided trap and no-jump boundary tests explicitly verify the newly legal diagonal escape; the 2×2 immobilization regression remains.
+
+## Movement v2 — J2
+
+- V1 keeps structural wall/bottleneck features and uses stationary-opponent tactical BFS, actual mobility and one-turn threats. Horizon estimates now allow two structural edges per movement. V2 orders movement using resolved landings; V3 matches the tactical route's first landing to a legal action. TT config identity includes both versions.
+- Algorithmic agent regressions, including winning jumps/fallbacks and guided rollouts: **17 passed in 4.20 s**.

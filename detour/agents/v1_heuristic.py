@@ -177,10 +177,10 @@ class HeuristicEvaluator:
 
         my_turn = state.current_player == me
         rem = state.remaining_plies
-        # Minimum plies required for a player to reach goal from distance d:
-        # if it's my turn: 2*d - 1 plies; if opponent's turn: 2*d plies
-        my_needed = max(0, 2 * my_dist - (1 if my_turn else 0))
-        opp_needed = max(0, 2 * opp_dist - (0 if my_turn else 1))
+        # A movement consumes at most two open structural edges. The ceil(d/2)
+        # turn lower bound allows jumps and remains safe as walls are added.
+        my_needed = max(0, 2 * ((my_dist + 1) // 2) - (1 if my_turn else 0))
+        opp_needed = max(0, 2 * ((opp_dist + 1) // 2) - (0 if my_turn else 1))
         my_can_finish = my_needed <= rem
         opp_can_finish = opp_needed <= rem
 
@@ -203,7 +203,7 @@ class HeuristicEvaluator:
 
         score += w.mobility_diff * (my_mob - opp_mob)
 
-        # Immediate 1-step tactical race threat
+        # Immediate one-turn tactical race threat, including jumps and diagonals.
         if my_turn and my_pdist == 1:
             score += w.tactical_threat * 2.0
         elif not my_turn and opp_pdist == 1:
@@ -219,7 +219,7 @@ class HeuristicEvaluator:
         elif my_can_finish and not opp_can_finish:
             score += w.horizon_unreachable_penalty
         elif not my_can_finish and not opp_can_finish:
-            # Forced draw zone: pull score strongly toward 0
+            # Goal-unreachable horizon estimate; immobilization may still win.
             score *= 0.15
 
         return HeuristicFeatures(
@@ -273,8 +273,8 @@ class HeuristicEvaluator:
 
         my_turn = state.current_player == me
         rem = state.remaining_plies
-        my_needed = max(0, 2 * my_dist - (1 if my_turn else 0))
-        opp_needed = max(0, 2 * opp_dist - (0 if my_turn else 1))
+        my_needed = max(0, 2 * ((my_dist + 1) // 2) - (1 if my_turn else 0))
+        opp_needed = max(0, 2 * ((opp_dist + 1) // 2) - (0 if my_turn else 1))
 
         score = w.distance_diff * (opp_dist - my_dist)
         score += w.tempo if my_turn else -w.tempo
@@ -284,9 +284,13 @@ class HeuristicEvaluator:
         wall_scale = min(1.0, max(my_dist, opp_dist) / max(1.0, state.board_size - 1.0))
         score += w.wall_diff * (my_walls - opp_walls) * (0.4 + 0.6 * wall_scale)
 
-        my_mob = len(state.legal_pawn_moves(me))
-        opp_mob = len(state.legal_pawn_moves(opp))
-        score += w.mobility_diff * (my_mob - opp_mob)
+        my_destinations = state.movement_destinations(me).values()
+        opp_destinations = state.movement_destinations(opp).values()
+        score += w.mobility_diff * (len(my_destinations) - len(opp_destinations))
+        if my_turn and any(r == state.config.goal_row(me) for r, _ in my_destinations):
+            score += w.tactical_threat * 2.0
+        elif not my_turn and any(r == state.config.goal_row(opp) for r, _ in opp_destinations):
+            score -= w.tactical_threat * 2.0
 
         if my_needed > rem and opp_needed <= rem:
             score -= w.horizon_unreachable_penalty
