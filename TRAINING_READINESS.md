@@ -1,5 +1,32 @@
 # Training readiness and overnight planning
 
+## Movement v2 — current recommendation
+
+**Decision: ready for bounded movement-v2 self-play and review.** Actual CUDA BF16 training, checkpoint resumption, complete gameplay and independent solver/trajectory checks have passed. For sustained unattended runs, full-buffer snapshot I/O, thermal behaviour, and long-horizon learning remain unmeasured.
+
+Keep 7x7, 8 walls/player, 200 maximum plies, compact network (4x64), 48 simulations per turn, 8 games/generation, 8 concurrent games, one worker, CUDA BF16, 128 batch / 30 updates per generation, and 30,000 replay entries. The 2-generation smoke used precisely these settings, including 6 V0 evaluation games at 32 simulations every second iteration and the first iteration.
+
+Observed iteration times were 51.463 s initially and 28.130 s after resumption; self-play rates were 14.3 and 26.5 samples/s. A 1,200-generation run under just those observed iteration rates would take roughly 9.4–17.2 hours before additional snapshot overhead. Time can change as game lengths, search, and replay occupancy change. A fresh **500-generation** run (4,000 games and 15,000 requested optimizer steps) is a better initial overnight target: approximately 3.9–7.1 hours at these measured rates, plus checkpoint I/O. For a longer-run thermal/replay assessment, monitor the first 20 generations before leaving it unattended.
+
+Generation-2 checkpoint size was about 3.67 MiB; its 1,149-sample replay was 54.7 KiB. A linear extrapolation to 30,000 entries is roughly 1.4 MiB per full compressed snapshot, with variability by trajectory. Model and full-buffer snapshot archives could total roughly 2.5 GiB across 500 generations (ignoring transient copies, aliases and compression changes). Reserve at least 10 GiB free and monitor actual growth. Peak Torch reserved memory during the pilot was 112 MiB and process RSS 2.36 GiB.
+
+### Launch command for a new run
+
+Run from the movement-v2 feature branch in the original local installation after review. The schedule is initialized across 500 iterations; Ctrl+C requests safe stop and the generation-matched checkpoint can be resumed with the remaining iteration count. Use the explicit fresh directory in the command to isolate the new ruleset.
+
+```powershell
+Set-Location 'C:\Projects\Detour'
+.\.venv\Scripts\python.exe -m detour train --profile short_experiment --board-size 7 --walls 8 --max-plies 200 --arch compact --iterations 500 --games-per-iter 8 --sims 48 --workers 1 --device cuda --seed 20261220 --output-dir ("checkpoints\movement_v2_overnight_" + (Get-Date -Format "yyyyMMdd_HHmmss"))
+```
+
+No extended or overnight training was initiated for this milestone. The legacy 20-generation pilot is preserved; its policy and historical proof artifacts are incompatible with v2. The new smoke checkpoint can be selected for gameplay or a separate continuation, but its original two-iteration cosine schedule has reached the minimum learning rate. Start the overnight experiment fresh to obtain the intended 500-iteration schedule.
+
+The two-generation evidence is a functional validation, not sufficient to estimate long-run playing strength, full occupancy performance, hard real-time inference latency, or recovery from an abrupt power loss.
+
+---
+
+## Previous no-jump training plan (historical)
+
 **Decision: conditional readiness for bounded and staged 7×7 experiments.** The audited branch corrects the reproducible critical and high-severity proof and training-state defects, and CUDA BF16 training works on the target workstation. An unattended multi-hour run has not been validated under sustained thermal, full-buffer, checkpoint-I/O, or power-loss conditions. Extended or overnight training was not launched.
 
 ## Validated capability

@@ -1,9 +1,9 @@
 # Detour — Persistent Engineering Progress Log
 
 ## Current Milestone
-**Independent pre-training validation — audit branch**
+**Movement v2 — feature/movement-v2 (J0–J7)**
 
-See [AUDIT.md](AUDIT.md), [DEFECTS.md](DEFECTS.md), [VALIDATION.md](VALIDATION.md), [BENCHMARKS.md](BENCHMARKS.md) and [TRAINING_READINESS.md](TRAINING_READINESS.md).
+See [MOVEMENT_V2.md](MOVEMENT_V2.md), [VALIDATION.md](VALIDATION.md), [BENCHMARKS.md](BENCHMARKS.md) and [TRAINING_READINESS.md](TRAINING_READINESS.md) for current rules, evidence and launch guidance. The prior no-jump audit is retained below and in [AUDIT.md](AUDIT.md) and [DEFECTS.md](DEFECTS.md).
 
 The M0–M7 record below is the original implementation history at baseline `b066d6d`. The independent audit reproduced two solver defects, a V2 proof defect, and additional training, engine, benchmark and GUI defects; the prior release-ready assessment is superseded by the conditional readiness decision. Baseline: 87 passed in 28.99 s; audit branch: 132 passed in 39.27 s. No extended or overnight training was initiated.
 
@@ -157,3 +157,9 @@ The original implementation recommended the following research workflows. For cu
 - Actual Windows CUDA BF16 smoke: 7x7, 8 walls, compact, 48 simulations, 8 games/iteration, 2 generations with reload/resume. 16 games, 1,149 samples, 60 updates and 39/39 parameter tensors changed per generation. Verified 1,133 intermediate trajectory transitions, 16 terminal-policy support cases, 25 positive jump and 11 positive diagonal targets, legal masks and values, zero illegal policy mass and trained-checkpoint gameplay. Peak Torch reserved 112 MiB, peak process RSS 2,413.09 MiB. Raw evidence in `audit_results/movement_v2_cuda.json`.
 - 30-game all-tier movement-v2 tournament completed (1,025 plies, 26 decisive and 4 draws). Actual measured decisions, work counts, throughput and end-of-run hardware sample exported. Historical pilot checkpoint/buffer rejected by v2 with clear errors.
 - Existing historical evidence remains separated by ruleset. No overnight training initiated.
+
+
+## Movement v2 — J7
+
+- Reviewed the full feature and evidence against baseline e5b6910. Training recommendation updated from 1,200 to an initial 500-generation fresh movement-v2 run (4,000 self-play games), with estimated 3.9–7.1 h at measured iteration rates plus checkpoint overhead. Exact Windows PowerShell command and limitations recorded in TRAINING_READINESS.md.
+- The complete feature is prepared as separate milestone commits for a pull request against main. The new model/replay runtime artifacts are kept local; only the reproducible evidence and source are tracked. The no-jump baseline remains available through main/baseline history.
