@@ -22,6 +22,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from detour.cancel import CancelToken
+from detour.engine.types import MOVEMENT_RULESET_VERSION, ACTION_SCHEMA_VERSION
 from detour.engine import (
     Action,
     GameState,
@@ -79,6 +80,8 @@ class ExactSolveResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "movement_ruleset_version": MOVEMENT_RULESET_VERSION,
+            "action_schema_version": ACTION_SCHEMA_VERSION,
             "outcome": self.outcome.value,
             "is_proven": self.outcome.is_proven,
             "optimal_action": self.optimal_action.to_notation() if self.optimal_action else None,
@@ -169,7 +172,6 @@ class ExactSolver:
         me = state.current_player
         opp = 1 - me
         goal_row = state.config.goal_row(me)
-        my_r, _ = state.positions[me]
         codec = state.codec
         h_off = codec.h_offset
         v_off = codec.v_offset

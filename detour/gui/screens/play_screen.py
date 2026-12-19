@@ -65,6 +65,7 @@ class PlayScreen(Screen):
         self.decision_movers: list[int | None] = [None]
         self.view_index: int = 0  # == len(states) - 1 when viewing live
         self.replay = ReplayRecord(config=self.config)
+        self.replay_loaded = False
 
         self.paused: bool = False
         self._next_ai_allowed_t: float = 0.0
@@ -122,7 +123,7 @@ class PlayScreen(Screen):
         )
 
         self.tog_paths = ToggleSwitch(
-            pygame.Rect(0, 0, 240, 26), "Shortest Paths", value=app.settings.show_shortest_paths
+            pygame.Rect(0, 0, 240, 26), "Structural Paths", value=app.settings.show_shortest_paths
         )
         self.tog_analysis = ToggleSwitch(
             pygame.Rect(0, 0, 240, 26), "Analysis Panel", value=app.settings.show_analysis_panel
@@ -132,6 +133,9 @@ class PlayScreen(Screen):
         self.btn_pause = Button(pygame.Rect(0, 0, 116, 34), "Pause", variant="default")
         self.btn_cancel_ai = Button(pygame.Rect(0, 0, 116, 30), "Stop AI", variant="danger", font_size=12)
         self.btn_save_replay = Button(pygame.Rect(0, 0, 116, 30), "Save Replay", variant="default", font_size=12)
+
+        self.sel_replay = CycleSelector(pygame.Rect(0, 0, 240, 44), "Saved Replay", [("", "None")])
+        self.btn_load_replay = Button(pygame.Rect(0, 0, 240, 30), "Load Replay", font_size=12)
 
         # Replay playback buttons
         self.btn_first = Button(pygame.Rect(0, 0, 38, 28), "|<", font_size=12)
@@ -147,6 +151,7 @@ class PlayScreen(Screen):
 
         self._sync_selectors_from_settings()
         self._refresh_checkpoints()
+        self._refresh_replays()
         self.start_new_game()
 
     def _sync_selectors_from_settings(self) -> None:
@@ -166,8 +171,13 @@ class PlayScreen(Screen):
         if self.app.settings.default_checkpoint and self.sel_ckpt.value == "":
             self.sel_ckpt.set_value(self.app.settings.default_checkpoint)
 
+    def _refresh_replays(self) -> None:
+        paths = sorted(self.app.paths.replays_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        self.sel_replay.set_options([("", "None")] + [(str(p), p.name) for p in paths], keep_value=True)
+
     def on_enter(self) -> None:
         self._refresh_checkpoints()
+        self._refresh_replays()
         self.tog_paths.value = self.app.settings.show_shortest_paths
         self.tog_analysis.value = self.app.settings.show_analysis_panel
 
@@ -189,7 +199,7 @@ class PlayScreen(Screen):
 
     @property
     def viewing_live(self) -> bool:
-        return self.view_index == len(self.states) - 1
+        return not self.replay_loaded and self.view_index == len(self.states) - 1
 
     def _build_agents(self) -> None:
         board_size = self.config.board_size
@@ -225,6 +235,10 @@ class PlayScreen(Screen):
         self.decisions = [None]
         self.decision_movers = [None]
         self.view_index = 0
+        self.replay_loaded = False
+        self.btn_last.label = "Live"
+        self.btn_pause.enabled = True
+        self.btn_pause.label = "Pause"
         self.paused = False
         self._next_ai_allowed_t = time.perf_counter() + 0.15
         self.replay = ReplayRecord(
@@ -262,7 +276,7 @@ class PlayScreen(Screen):
         )
 
     def _maybe_trigger_ai(self) -> None:
-        if self.paused or self.live_state.is_terminal or self.ai_job.is_running:
+        if self.replay_loaded or self.paused or self.live_state.is_terminal or self.ai_job.is_running:
             return
         if time.perf_counter() < self._next_ai_allowed_t:
             return
@@ -287,7 +301,33 @@ class PlayScreen(Screen):
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         out = self.app.paths.replays_dir / f"detour_{self.config.board_size}x{self.config.board_size}_{ts}.json"
         self.replay.save(out)
+        self._refresh_replays()
+        self.sel_replay.set_value(str(out))
         self._notify(f"Saved replay: {out.name}", 3.0)
+
+    def _load_replay(self, path: str | Path) -> None:
+        """Open a version-checked replay for read-only stepping."""
+        try:
+            replay = ReplayRecord.load(path)
+            states = replay.reconstruct_states()
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            self._notify(f"Replay load failed: {exc}", 8.0)
+            return
+        if self.ai_job.is_running:
+            self.ai_job.cancel()
+        self.replay = replay
+        self.config = replay.config
+        self.states = states
+        self.actions = [record.action for record in replay.moves]
+        self.decisions = [None] * len(states)
+        self.decision_movers = [None] * len(states)
+        self.view_index = 0
+        self.replay_loaded = True
+        self.paused = True
+        self.btn_pause.enabled = False
+        self.btn_last.label = "End"
+        self.board_view = BoardView()
+        self._notify(f"Loaded replay: {Path(path).name}", 3.0)
 
     def _layout(self, w: int, h: int) -> None:
         top_y = 66
@@ -333,6 +373,10 @@ class PlayScreen(Screen):
         self.tog_paths.rect = pygame.Rect(lx, ly, lw, 26)
         ly += 30
         self.tog_analysis.rect = pygame.Rect(lx, ly, lw, 26)
+        ly += 32
+        self.sel_replay.rect = pygame.Rect(lx, ly, lw, 44)
+        ly += 50
+        self.btn_load_replay.rect = pygame.Rect(lx, ly, lw, 30)
 
         # Center area: banners + board + replay history strip
         center_x = self._left_rect.right + pad
@@ -377,6 +421,10 @@ class PlayScreen(Screen):
             if sel.handle_event(event):
                 config_changed = True
         self.sel_budget.handle_event(event)
+        self.sel_replay.handle_event(event)
+        if self.btn_load_replay.handle_event(event) and self.sel_replay.value:
+            self._load_replay(self.sel_replay.value)
+            return
 
         if self.tog_paths.handle_event(event):
             self.app.settings.show_shortest_paths = self.tog_paths.value
@@ -401,6 +449,9 @@ class PlayScreen(Screen):
             self._save_replay()
             return
 
+        if config_changed and self.replay_loaded:
+            self.start_new_game()
+            return
         if config_changed:
             # Changing controllers mid-game rebuilds agents immediately without wiping board unless board dims changed
             dims_changed = (
@@ -437,7 +488,7 @@ class PlayScreen(Screen):
                 self.view_index = max(0, self.view_index - 1)
             elif event.key == pygame.K_RIGHT:
                 self.view_index = min(len(self.states) - 1, self.view_index + 1)
-            elif event.key == pygame.K_SPACE:
+            elif event.key == pygame.K_SPACE and not self.replay_loaded:
                 self.paused = not self.paused
                 self.btn_pause.label = "Resume" if self.paused else "Pause"
             elif event.key == pygame.K_r:
@@ -495,11 +546,13 @@ class PlayScreen(Screen):
             self.btn_save_replay,
             self.tog_paths,
             self.tog_analysis,
+            self.sel_replay,
+            self.btn_load_replay,
         ):
             widget.draw(surface, fonts)
 
         # Match meta info at bottom of left panel
-        ly_info = self.tog_analysis.rect.bottom + 14
+        ly_info = self.btn_load_replay.rect.bottom + 14
         lx = self._left_rect.x + 14
         lw = self._left_rect.width - 28
         if ly_info + 60 < self._left_rect.bottom:
@@ -516,7 +569,7 @@ class PlayScreen(Screen):
                 (lx, ly_info + 18),
             )
             surface.blit(
-                fonts.get(11).render("Click adjacent tile to move pawn.", True, PALETTE.text_dim),
+                fonts.get(11).render("Click landing (J = straight jump).", True, PALETTE.text_dim),
                 (lx, ly_info + 38),
             )
             surface.blit(
@@ -541,7 +594,7 @@ class PlayScreen(Screen):
             fonts,
             self._p1_banner,
             player_index=1,
-            name=self.sel_p1.display,
+            name=self.replay.player_names[1] if self.replay_loaded else self.sel_p1.display,
             walls_remaining=st.walls_remaining[1],
             max_walls=st.config.walls_per_player,
             shortest_dist=st.shortest_path_length(1),
@@ -553,7 +606,7 @@ class PlayScreen(Screen):
             fonts,
             self._p0_banner,
             player_index=0,
-            name=self.sel_p0.display,
+            name=self.replay.player_names[0] if self.replay_loaded else self.sel_p0.display,
             walls_remaining=st.walls_remaining[0],
             max_walls=st.config.walls_per_player,
             shortest_dist=st.shortest_path_length(0),
@@ -586,7 +639,7 @@ class PlayScreen(Screen):
                 accent = PALETTE.warning
             else:
                 winner_num = (st.winner or 0) + 1
-                wname = self.sel_p0.display if st.winner == 0 else self.sel_p1.display
+                wname = self.replay.player_names[st.winner] if self.replay_loaded else (self.sel_p0.display if st.winner == 0 else self.sel_p1.display)
                 reason_txt = st.terminal_reason.value.replace("_", " ").title()
                 headline = f"PLAYER {winner_num} ({wname}) WINS!  •  {reason_txt}"
                 accent = PALETTE.p0 if st.winner == 0 else PALETTE.p1
@@ -613,8 +666,9 @@ class PlayScreen(Screen):
             tag = f"[REPLAY {self.view_index}/{len(self.states) - 1}] "
         else:
             tag = f"Move {self.view_index}: "
-        recent = self.actions[max(0, self.view_index - 6) : self.view_index]
-        hist_str = tag + (" ".join(a.to_notation() for a in recent) if recent else "Initial position")
+        recent = [self.states[i].describe_action(self.actions[i])
+                  for i in range(max(0, self.view_index - 6), self.view_index)]
+        hist_str = tag + (" ".join(recent) if recent else "Initial position")
         render_text_clipped(
             surface,
             fonts.get(12, mono=True),
@@ -627,11 +681,13 @@ class PlayScreen(Screen):
         # Right AI Analysis Panel
         if self.tog_analysis.value and self._right_rect.width > 0:
             # Show decision for the displayed ply (or most recent AI decision)
-            dec = self.decisions[self.view_index]
-            mover = self.decision_movers[self.view_index]
+            decision_index = self.view_index
+            dec = self.decisions[decision_index]
+            mover = self.decision_movers[decision_index]
             if dec is None:
                 for k in range(self.view_index, -1, -1):
                     if self.decisions[k] is not None:
+                        decision_index = k
                         dec = self.decisions[k]
                         mover = self.decision_movers[k]
                         break
@@ -639,7 +695,7 @@ class PlayScreen(Screen):
                 surface,
                 fonts,
                 self._right_rect,
-                st,
+                self.states[max(0, decision_index - 1)],
                 dec,
                 decision_mover=mover,
                 is_thinking=self.ai_job.is_running,

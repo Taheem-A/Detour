@@ -713,6 +713,29 @@ class GameState:
             return None
         return self.movement_destinations(player).get(action)
 
+    def describe_action(self, action: Action, *, include_landing: bool = False) -> str:
+        """Display context-aware notation without changing the serialized action."""
+        notation = action.to_notation()
+        landing = self.resolve_movement(action)
+        if landing is None:
+            return notation
+        r, c = self.positions[self.current_player]
+        if abs(landing[0] - r) == 2 or abs(landing[1] - c) == 2:
+            notation = "J:" + notation[2:]
+        if include_landing:
+            notation += f" ({landing[0]},{landing[1]})"
+        return notation
+
+    def describe_variation(self, actions: list[Action]) -> str:
+        state = self
+        labels = []
+        for action in actions:
+            if action not in state.legal_actions():
+                break
+            labels.append(state.describe_action(action))
+            state = state.apply_action(action, validate=False)
+        return " > ".join(labels)
+
     def legal_pawn_moves(self, player: int | None = None) -> list[Action]:
         """Return legal pawn moves for player (defaults to current_player)."""
         return list(self.movement_destinations(player))

@@ -67,3 +67,7 @@ Measured on Windows 11, Intel Core Ultra 9 275HX (24 threads), NVIDIA RTX 5070 T
 | V0 — Random *(anchor)* | 1000.0 | 0-0-16 | 0.0% | [0%, 19%] | 0.0 | 11.1 |
 
 *Note:* Notice that under `fast` budget capped at `max_depth=2` (`1.8ms`), depth-2 Minimax scored `10-0-6` against 1-ply V1 Heuristic because `evaluate_fast` skips cut-edge bottleneck features; raising `max_depth=4` within `0.25s` closed the gap immediately. Larger sample sizes (`--games-per-pair 20+`) narrow the Wilson confidence intervals further.
+
+## Movement-v2 compatibility
+
+JSON reports and each nonempty CSV row carry the game configuration and explicit movement and action-schema versions. The GUI rejects unversioned no-jump reports. Compare relative ratings only among participants playing the same ruleset and experiment settings. See [BENCHMARKS.md](../BENCHMARKS.md) for the movement-v2 functional tournament.

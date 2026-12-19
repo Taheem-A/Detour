@@ -79,7 +79,7 @@ class AnalyzeScreen(Screen):
         )
         self.tog_dtw = ToggleSwitch(pygame.Rect(0, 0, 240, 26), "Compute Exact DTW", value=True)
         self.tog_db = ToggleSwitch(pygame.Rect(0, 0, 240, 26), "Save/Use Solved DB", value=True)
-        self.tog_paths = ToggleSwitch(pygame.Rect(0, 0, 240, 26), "Show Shortest Paths", value=True)
+        self.tog_paths = ToggleSwitch(pygame.Rect(0, 0, 240, 26), "Structural Paths", value=True)
 
         self.btn_solve = Button(pygame.Rect(0, 0, 116, 34), "Run Solver", variant="success")
         self.btn_stop = Button(pygame.Rect(0, 0, 116, 34), "Cancel", variant="danger")
@@ -394,7 +394,7 @@ class AnalyzeScreen(Screen):
                 self.status_text = f"Agent error: {err_e.splitlines()[0]}"
             elif res_e is not None:
                 self.agent_decision = res_e
-                self.status_text = f"Evaluated with {res_e.agent_id}: {res_e.action.to_notation()}"
+                self.status_text = f"Evaluated with {res_e.agent_id}: {self.state.describe_action(res_e.action, include_landing=True)}"
 
     def _draw_solver_card(self, surface: pygame.Surface, fonts: FontManager) -> None:
         rect = self._solver_card
@@ -433,7 +433,7 @@ class AnalyzeScreen(Screen):
 
         mono = fonts.get(12, mono=True)
         rows = [
-            f"Optimal Action : {res.optimal_action.to_notation() if res.optimal_action else 'None'}",
+            f"Optimal Action : {self.state.describe_action(res.optimal_action, include_landing=True) if res.optimal_action else 'None'}",
             f"Exact DTW      : {f'{res.distance_to_end_plies} plies' if res.distance_to_end_plies is not None else 'n/a'}",
             f"Nodes / Hits   : {res.nodes_explored:,} / {res.cache_hits:,}",
             f"Elapsed        : {res.elapsed_s * 1000.0:.2f} ms",
@@ -442,7 +442,7 @@ class AnalyzeScreen(Screen):
             render_text_clipped(surface, mono, line, PALETTE.text, (x, y), w)
             y += 19
         if res.principal_variation:
-            pv = "PV: " + " > ".join(a.to_notation() for a in res.principal_variation[:7])
+            pv = "PV: " + self.state.describe_variation(res.principal_variation[:7])
             render_text_clipped(surface, mono, pv, PALETTE.p0_light, (x, y + 2), w)
 
     def draw(self, surface: pygame.Surface, fonts: FontManager) -> None:

@@ -33,6 +33,10 @@ class CheckpointMetadata:
     notes: str = ""
     replay_generation: str | None = None
 
+    def __post_init__(self) -> None:
+        if self.network_config.board_size != self.game_config.board_size:
+            raise ValueError("Checkpoint network and game board sizes disagree.")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "movement_ruleset_version": MOVEMENT_RULESET_VERSION,

@@ -79,3 +79,30 @@ def test_boundary_diagonal_win_and_unrestricted_diagonal_rejected():
     assert state.resolve_movement(Action.move(Direction.DOWN_LEFT)) is None
     ordinary = GameState.initial(GameConfig(7))
     assert not any(ordinary.is_legal_action(Action.move(d)) for d in list(Direction)[4:])
+
+def test_jump_replay_rejects_forged_landing_and_no_jump_format():
+    cfg = GameConfig(3, 0, 1)
+    state = GameState.custom(cfg, (2, 1), (1, 1), (0, 0))
+    action = Action.move(Direction.UP)
+    replay = ReplayRecord(cfg, initial_state_dict=state.to_dict())
+    replay.record_move(0, action, state.apply_action(action))
+    data = replay.to_dict()
+    data["moves"][0]["landing"] = [1, 1]
+    with pytest.raises(ValueError, match="landing mismatch"):
+        ReplayRecord.from_dict(data).reconstruct_states()
+    data = replay.to_dict()
+    data["format_version"] = 1
+    with pytest.raises(ValueError, match="Incompatible replay"):
+        ReplayRecord.from_dict(data)
+
+
+def test_versions_are_part_of_config_and_canonical_identity():
+    from detour.engine import canonical_board_key
+    cfg = GameConfig(3)
+    state = GameState.initial(cfg)
+    assert canonical_board_key(state)[0][:2] == (cfg.movement_ruleset_version, cfg.action_schema_version) == (2, 2)
+    for key in ("movement_ruleset_version", "action_schema_version"):
+        data = cfg.to_dict()
+        data[key] = 1
+        with pytest.raises(ValueError, match="Incompatible"):
+            GameConfig.from_dict(data)

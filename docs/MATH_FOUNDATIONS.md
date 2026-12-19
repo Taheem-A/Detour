@@ -33,7 +33,13 @@ Therefore, legal wall generation executes bitboard connectivity BFS **only** for
 
 ---
 
-## 3. Graph-Theoretic Vulnerability & Bottlenecks
+## 3. Movement-v2 tactical transitions and horizon bounds
+
+Every ordinary step traverses one structural edge. A straight jump or conditional diagonal corresponds to two consecutive open structural edges through the opponent, but consumes one player turn. Consequently, if the structural goal distance is D, at least ceil(D / 2) movement turns are needed, even with future opponent decisions and wall placements (walls only remove edges). This is an optimistic lower bound, independent of stationary-opponent tactical BFS. A no-wall horizon draw is sound when both players cannot arrive within their remaining turns using ceil(row distance / 2), because every vertex has at least two neighbours and a single opponent cannot remove all ordinary moves. With walls or available wall placements, the solver does not use that draw shortcut.
+
+Tactical BFS computes movement turns on a fixed-wall graph with a stationary opponent. It is a heuristic estimate for an alternating game. Structural distance, tactical distance and proven WDL/DTW are distinct quantities.
+
+## 3.1 Graph-Theoretic Vulnerability & Bottlenecks
 
 In V1 (`detour/agents/v1_heuristic.py`), for each edge $e$ on a player's shortest path of length $D$:
 - Let $D'(e)$ be the shortest path length in $G \setminus \{e\}$ (or $\infty$ if $e$ is a graph bridge disconnecting the player from their goal row).

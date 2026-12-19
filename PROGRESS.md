@@ -144,3 +144,9 @@ The original implementation recommended the following research workflows. For cu
 
 - Neural output and replay dimensions now derive from the codec. Network and training configurations carry explicit movement/action versions; checkpoint format 3 and replay-buffer metadata reject older artifacts before accepting their indices or weights. Existing generation-matched snapshots and optimizer resumption retained.
 - Neural/RL/V5 suites: **27 passed in 31.60 s**, including scripted self-play with a winning straight jump recorded in policy and value targets, strict illegal mass, replay samples and legacy rejection.
+
+## Movement v2 — J5
+
+- Desktop uses resolved landings for click mapping, highlight geometry, jump animation, analysis and contextual history. Straight jumps have a double ring and J glyph; fallback diagonals have a diamond. Structural overlay and HUD distance are explicitly labeled. Saved replays reopen in a version-checked read-only viewer; each movement record stores its landing and reconstruction verifies it.
+- Native Windows SDL render and event-driven jump, saved-replay and Analyze diagonal interaction passed; screenshots retained in `audit_results/`. Existing headless GUI, CLI, engine and benchmark integration suites: **53 passed in 29.29 s**. Former no-jump 3x3 opening proof expectations were updated after independent enumeration (no walls: loss in 4 plies; 1 wall/player, horizon 8: loss in 8 with H:0,1 as longest-resistance witness).
+- JSON and CSV benchmark exports carry the v2 game configuration; legacy reports are rejected for current GUI loading. Rule, architecture, AI, math, solver, training and troubleshooting docs updated.

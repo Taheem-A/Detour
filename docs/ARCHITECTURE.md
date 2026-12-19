@@ -18,7 +18,7 @@
 ## 2. Core Engine Data Structures (`detour.engine`)
 
 - **Immutable `GameState`**: Frozen dataclass / slots object containing:
-  - `config: GameConfig` (`board_size`, `walls_per_player`, `max_plies`, `starting_player`)
+  - `config: GameConfig` (`board_size`, `walls_per_player`, `max_plies`, `starting_player`, `movement_ruleset_version`, `action_schema_version`)
   - `positions: tuple[tuple[int, int], tuple[int, int]]`
   - `walls_remaining: tuple[int, int]`
   - `h_walls: int` — `(N-1)*N`-bit cell-aligned bitmask (`bit = r * N + c`)
@@ -29,6 +29,8 @@
   - `terminal_reason: TerminalReason`
   - `zobrist_board_hash: int` — 64-bit deterministic Zobrist key of board position, walls, inventories, and side to move (horizon-free)
   - `zobrist_full_hash: int` — 64-bit deterministic Zobrist key including `remaining_plies`
+- **Movement resolution**: `GameState.movement_destinations` and `resolve_movement` share the same transition generator as terminal detection, legal masks and immutable successor construction. Cardinal actions may travel two squares; conditional diagonal actions are indices 4–7. Wall indices start at 8.
+- **Two path metrics**: Structural shortest paths ignore pawn occupancy and support wall legality and topology features. Tactical shortest paths with `respect_opponent=True` use movement-v2 transitions with the opposing pawn held fixed, estimating movement turns.
 - **Bitboard BFS & Exact Shortest-Path Edge Filtering**:
   - Whole-board BFS expansion uses 6 integer bit operations per wave, computing shortest distances and parent masks in microseconds.
   - For legal wall generation, we extract one shortest path $P_0$ for P0 and one shortest path $P_1$ for P1. Any empty edge $e \notin E(P_0)$ is mathematically guaranteed not to disconnect P0; full bitboard reachability runs only for edges lying on $E(P_0)$ or $E(P_1)$. This yields exact legality with ~7–10x fewer BFS traversals.
@@ -71,7 +73,7 @@
 
 - Compact residual CNN with stem `3×3 Conv -> BatchNorm -> ReLU`, $B$ residual blocks (default `compact`: 4 blocks × 64 channels; `standard`: 6 blocks × 96 channels; `large`: 10 blocks × 128 channels) preserving spatial grid resolution $N \times N$.
 - **Why ResNet CNN**: Detour walls and shortest-path corridors exhibit strong local spatial structure (chokepoints, walls extending across columns, pawn-wall adjacency) while global path planning emerges across receptive fields ($B=4$–$6$ gives receptive field $9\times 9$ to $13\times 13$, spanning the entire $7\times 7$ board).
-- **Policy Head**: `1×1 Conv (2 ch) -> BN -> ReLU -> Linear(2*N*N, action_space_size)` returning unnormalized logits masked with $-\infty$ on illegal actions before softmax.
+- **Policy Head**: `1×1 Conv (2 ch) -> BN -> ReLU -> Linear(2*N*N, action_space_size)` returning 8 + 2N(N-1) unnormalized logits masked with $-\infty$ on illegal actions before softmax.
 - **Value Head**: `1×1 Conv (1 ch) -> BN -> ReLU -> Linear(N*N, 64) -> ReLU -> Linear(64, 1) -> tanh` predicting expected game outcome in `[-1, +1]` from the active player's perspective.
 
 ### Hardware & Training Strategy
@@ -83,15 +85,15 @@
 
 ## 5. Exact Mathematical Solver (`detour.solver`)
 
-- Exact zero-sum negamax with strict alpha-beta bounds `[-1, +1]`, horizon-aware memoization (`(canonical_board_hash, remaining_plies)`), $D_2$ horizontal-flip + vertical-flip-swap canonicalization, and optional Distance-To-Win (DTW) tracking.
+- Exact zero-sum negamax with strict alpha-beta bounds `[-1, +1]`, horizon- and ruleset-aware collision-free canonical tuple memoization, $D_2$ horizontal-flip + vertical-flip-swap canonicalization, and optional Distance-To-Win (DTW) tracking.
 - **Soundness Guarantee**: Every memoized entry stores `(lower_bound, upper_bound)` and exact horizon; if any required branch exhausts node/time budget before proving a cutoff, the solver propagates `UNKNOWN` rather than caching or returning an unproven bound.
 - Validated against an independent naive brute-force minimax reference solver (`reference_solver.py`) on small board configurations (`2×2`, `3×3`, restricted-wall `4×4`).
-- Optional SQLite database (`database.py`) persists proven positions keyed by `(board_size, walls_per_player, canonical_state_key, remaining_plies)` for instant lookup by `V5 Hybrid` and research analysis.
+- Optional SQLite database (`database.py`) stores v2 proofs in `solved_positions_movement_v2` and persists proven positions keyed by `(board_size, walls_per_player, canonical_state_key, remaining_plies)` for instant lookup by `V5 Hybrid` and research analysis.
 
 ---
 
 ## 6. Desktop Application (`detour.gui`)
 
-- Minimalist dark obsidian & alabaster-slate aesthetic with warm amber (P0) and crisp teal (P1) visual accents, subtle pawn glide animations, ghost wall placement previews, red flash feedback on illegal walls, optional dual shortest-path overlays, and crisp vector/anti-aliased rendering.
+- Minimalist dark obsidian & alabaster-slate aesthetic with warm amber (P0) and crisp teal (P1) visual accents, subtle pawn glide animations, ghost wall placement previews, red flash feedback on illegal walls, optional dual structural shortest-path overlays, resolved landing highlights (double-ring J for straight, diamond for diagonal), contextual jump notation and saved replay playback, and crisp vector/anti-aliased rendering.
 - **Screens**: `Main Menu`, `Play / Spectate`, `Analyze & Exact Solver`, `Train Studio`, `Benchmarks`, `Settings`.
 - All AI moves, solver proofs, tournaments, and RL training execute on background threads with thread-safe state snapshots and `CancelToken` interruption.

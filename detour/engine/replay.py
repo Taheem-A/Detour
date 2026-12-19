@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from detour.engine.state import GameState
-from detour.engine.types import Action, GameConfig, Outcome, TerminalReason
+from detour.engine.types import Action, ActionType, GameConfig, Outcome, TerminalReason
 
 
 @dataclass
@@ -23,12 +23,14 @@ class MoveRecord:
     value_estimate: float | None = None
     proof_status: str = ""
     notes: str = ""
+    landing: tuple[int, int] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "ply": self.ply,
             "player": self.player,
             "action": self.action.to_notation(),
+            "landing": list(self.landing) if self.landing is not None else None,
             "decision_time_s": round(self.decision_time_s, 6),
             "value_estimate": self.value_estimate,
             "proof_status": self.proof_status,
@@ -45,6 +47,7 @@ class MoveRecord:
             value_estimate=data.get("value_estimate"),
             proof_status=str(data.get("proof_status", "")),
             notes=str(data.get("notes", "")),
+            landing=tuple(data["landing"]) if data.get("landing") is not None else None,
         )
 
 
@@ -92,6 +95,7 @@ class ReplayRecord:
                 value_estimate=value_estimate,
                 proof_status=proof_status,
                 notes=notes,
+                landing=resulting_state.positions[player] if action.kind is ActionType.MOVE else None,
             )
         )
         self.outcome = resulting_state.outcome
@@ -108,6 +112,10 @@ class ReplayRecord:
                     f"recorded P{move.player}, expected P{state.current_player}"
                 )
             state = state.apply_action(move.action, validate=validate)
+            if validate and move.landing != (
+                state.positions[move.player] if move.action.kind is ActionType.MOVE else None
+            ):
+                raise ValueError(f"Replay landing mismatch at ply {move.ply}.")
             if validate and move.ply != state.ply:
                 raise ValueError(f"Replay ply mismatch: recorded {move.ply}, expected {state.ply}")
             states.append(state)
@@ -124,6 +132,8 @@ class ReplayRecord:
             if move.player != state.current_player or move.ply != state.ply + 1:
                 raise ValueError("Replay move metadata does not match reconstructed state.")
             state = state.apply_action(move.action, validate=True)
+            if move.landing != (state.positions[move.player] if move.action.kind is ActionType.MOVE else None):
+                raise ValueError(f"Replay landing mismatch at ply {move.ply}.")
         return state
 
     def to_dict(self) -> dict[str, Any]:

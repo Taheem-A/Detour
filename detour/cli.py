@@ -74,6 +74,7 @@ def _cmd_play(args: argparse.Namespace) -> int:
     while not state.is_terminal:
         cur = state.current_player
         dec = agents[cur].select_action(state, budget=budget)
+        label = state.describe_action(dec.action, include_landing=True)
         state = state.apply_action(dec.action, validate=True)
         replay.record_move(
             cur,
@@ -85,7 +86,7 @@ def _cmd_play(args: argparse.Namespace) -> int:
         )
         if args.verbose:
             print(
-                f"Ply {state.ply:3d} | P{cur+1} ({dec.agent_id}) -> {dec.action.to_notation():<6} "
+                f"Ply {state.ply:3d} | P{cur+1} ({dec.agent_id}) -> {label:<14} "
                 f"| val={dec.value_estimate if dec.value_estimate is not None else 0.0:+.3f} "
                 f"| {dec.proof_status.value} ({dec.decision_time_s*1000:.1f}ms)"
             )
@@ -297,14 +298,14 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         print(state.render_ascii())
         print("\n=== Exact Mathematical Solver Result ===")
         print(f"Outcome         : {res.outcome.value} (proven={res.outcome.is_proven})")
-        print(f"Optimal Action  : {res.optimal_action.to_notation() if res.optimal_action else 'None'}")
+        print(f"Optimal Action  : {state.describe_action(res.optimal_action, include_landing=True) if res.optimal_action else 'None'}")
         if res.optimal_actions:
-            print(f"All Optimal     : {', '.join(a.to_notation() for a in res.optimal_actions)}")
+            print(f"All Optimal     : {', '.join(state.describe_action(a, include_landing=True) for a in res.optimal_actions)}")
         print(f"Exact DTW       : {res.distance_to_end_plies if res.distance_to_end_plies is not None else 'n/a'}")
         print(f"Nodes / Hits    : {res.nodes_explored:,} / {res.cache_hits:,}")
         print(f"Elapsed         : {res.elapsed_s * 1000.0:.2f} ms (from_db={res.from_database})")
         if res.principal_variation:
-            print("Principal Var.  :", " > ".join(a.to_notation() for a in res.principal_variation))
+            print("Principal Var.  :", state.describe_variation(res.principal_variation))
         print(f"Notes           : {res.notes}")
     return 0
 
