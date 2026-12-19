@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import Counter
 from datetime import datetime, timezone
 import json
 import hashlib
@@ -16,7 +17,6 @@ from typing import Any, Callable
 import numpy as np
 import psutil
 import torch
-import torch.nn.functional as F
 from filelock import FileLock
 
 from detour.agents.base import CancelToken, SearchBudget
@@ -94,6 +94,18 @@ class SelfPlayTrainer:
                 raise ValueError("Mixed generation currently uses one coordinator.")
             if config.eval_interval:
                 raise ValueError("Mixed training uses the separate held-out gauntlet; set eval_interval=0.")
+        config.validate_optimization()
+        from detour.neural.anchored import ExpertReplay, SourcedReplay
+        if ((config.expert_dataset_sha256 and not config.expert_dataset)
+                or (config.historical_fingerprints and not config.historical_checkpoint)
+                or (config.exact_dataset_sha256 and not config.exact_dataset)):
+            raise ValueError("Pinned replay fingerprints require their source paths.")
+        if (config.expert_dataset or config.historical_checkpoint or config.exact_dataset) and config.replay_proportions is None:
+            raise ValueError("External replay sources require explicit replay proportions.")
+        self._expert = ExpertReplay(config) if config.expert_dataset else None
+        self._sourced = (SourcedReplay(config, self._expert)
+                         if config.replay_proportions is not None else None)
+        self._last_training_diagnostics = {}
         self.config = config
         self.output_dir = Path(output_dir)
         self.device = resolve_torch_device(config.device)
@@ -159,9 +171,13 @@ class SelfPlayTrainer:
                 if len(generation) != 32 or any(ch not in "0123456789abcdef" for ch in generation):
                     raise ValueError("Invalid checkpoint replay generation.")
                 buf_candidate = resume_path.parent / f"replay_{generation}.npz"
-                self.replay_buffer = ReplayBuffer.load(
-                    buf_candidate, expected_generation=generation,
-                )
+                if self._sourced is not None:
+                    self._sourced.restore(buf_candidate, generation)
+                    self.replay_buffer = self._sourced
+                else:
+                    self.replay_buffer = ReplayBuffer.load(
+                        buf_candidate, expected_generation=generation,
+                    )
                 if self.replay_buffer.capacity != config.replay_buffer_capacity:
                     raise ValueError("Replay capacity differs; exact resume requires the original capacity.")
                 if self.replay_buffer.board_size != self.game_config.board_size:
@@ -172,7 +188,7 @@ class SelfPlayTrainer:
                     "but exact training resumption requires a generation-matched checkpoint."
                 )
             else:
-                self.replay_buffer = ReplayBuffer(
+                self.replay_buffer = self._sourced if self._sourced is not None else ReplayBuffer(
                     capacity=config.replay_buffer_capacity,
                     board_size=self.game_config.board_size,
                     seed=config.seed,
@@ -195,7 +211,7 @@ class SelfPlayTrainer:
             else:
                 self.model = DetourResNet(self.net_config).to(self.device)
             self._loaded_payload = None
-            self.replay_buffer = ReplayBuffer(
+            self.replay_buffer = self._sourced if self._sourced is not None else ReplayBuffer(
                 capacity=config.replay_buffer_capacity,
                 board_size=self.game_config.board_size,
                 seed=config.seed,
@@ -207,11 +223,12 @@ class SelfPlayTrainer:
             lr=config.learning_rate,
             weight_decay=config.weight_decay,
         )
-        total_sched_iters = max(1, self.iteration + config.iterations)
+        total_sched_iters = config.schedule_iterations or max(1, self.iteration + config.iterations)
         self.scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
             self.optimizer,
             T_max=total_sched_iters,
-            eta_min=config.min_learning_rate,
+            eta_min=(config.learning_rate if config.learning_rate_schedule == "constant"
+                     else config.min_learning_rate),
         )
 
         scaler_state = None
@@ -271,6 +288,8 @@ class SelfPlayTrainer:
         self.replay_buffer.save(buffer_path, generation=generation)
         meta = self._build_metadata(generation=generation)
         paths = []
+        if initial and self._sourced is not None and self.iteration == 0:
+            paths.append(self.output_dir / "iter_0000.pt")
         if not initial and self.config.archive_interval and self.iteration % self.config.archive_interval == 0:
             archive = self.output_dir / f"iter_{self.iteration:04d}.pt"
             if archive.exists():
@@ -299,6 +318,11 @@ class SelfPlayTrainer:
         sum_vloss = 0.0
         sum_tloss = 0.0
         steps_run = 0
+        draws = Counter()
+        gradient_norms = []
+        measure = bool(self.config.diagnostic_interval)
+        before = ({name: param.detach().clone() for name, param in self.model.named_parameters()}
+                  if measure else None)
 
         for _ in range(steps):
             if cancel_token is not None and cancel_token.is_cancelled:
@@ -310,15 +334,25 @@ class SelfPlayTrainer:
             target_p = torch.from_numpy(pol_np).to(self.device, non_blocking=True)
             mask_t = torch.from_numpy(mask_np).to(self.device, non_blocking=True)
             target_v = torch.from_numpy(val_np).to(self.device, non_blocking=True)
+            if self._sourced is not None:
+                draws.update(self._sourced.last_counts)
+                expert_mask = torch.from_numpy(self._sourced.last_expert_mask).to(self.device)
+                policy_weights = torch.where(expert_mask, self.config.expert_policy_weight, 1.)
+                value_weights = torch.where(expert_mask, self.config.expert_value_weight, 1.)
+            else:
+                policy_weights = value_weights = 1.
 
             self.optimizer.zero_grad(set_to_none=True)
 
             with torch.amp.autocast(self.device.type, dtype=self._amp_dtype, enabled=self._amp_enabled):
                 logits, pred_v = self.model(x)
                 log_probs = DetourResNet.masked_log_softmax(logits, mask_t)
-                policy_loss = -(target_p * log_probs).sum(dim=-1).mean()
-                value_loss = F.mse_loss(pred_v.float(), target_v)
-                total_loss = policy_loss + self.config.value_loss_weight * value_loss
+                policy_errors = -(target_p * log_probs).sum(dim=-1)
+                value_errors = (pred_v.float() - target_v).square()
+                policy_loss = policy_errors.mean()
+                value_loss = value_errors.mean()
+                total_loss = (self.config.policy_loss_weight * (policy_errors * policy_weights).mean()
+                              + self.config.value_loss_weight * (value_errors * value_weights).mean())
             if not bool(torch.isfinite(total_loss)):
                 raise FloatingPointError("Non-finite training loss; previous checkpoint remains available.")
 
@@ -326,7 +360,7 @@ class SelfPlayTrainer:
                 old_scale = self._scaler.get_scale()
                 self._scaler.scale(total_loss).backward()
                 self._scaler.unscale_(self.optimizer)
-                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm)
+                grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm)
                 self._scaler.step(self.optimizer)
                 self._scaler.update()
                 if self._scaler.get_scale() < old_scale:
@@ -334,9 +368,11 @@ class SelfPlayTrainer:
                     continue
             else:
                 total_loss.backward()
-                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm,
-                                               error_if_nonfinite=True)
+                grad_norm = torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.config.grad_clip_norm,
+                                                          error_if_nonfinite=True)
                 self.optimizer.step()
+            if measure:
+                gradient_norms.append(float(grad_norm))
 
             sum_ploss += float(policy_loss.item())
             sum_vloss += float(value_loss.item())
@@ -345,6 +381,20 @@ class SelfPlayTrainer:
             self.total_train_steps += 1
 
         self.model.eval()
+        self._last_training_diagnostics = {}
+        if self._sourced is not None:
+            self._last_training_diagnostics.update(
+                replay_batch_draws=dict(draws), replay_sizes=self._sourced.sizes(),
+                rejected_validation=self._sourced.rejected_validation,
+                replay_batch_fractions={key: count / max(1, sum(draws.values())) for key, count in draws.items()},
+            )
+        if measure and gradient_norms:
+            from detour.neural.anchor_diagnostics import parameter_delta
+            self._last_training_diagnostics.update(
+                mean_gradient_norm=float(np.mean(gradient_norms)),
+                first_gradient_norms=gradient_norms[:5],
+                relative_parameter_change=parameter_delta(self.model, before),
+            )
         denom = max(1, steps_run)
         return sum_ploss / denom, sum_vloss / denom, sum_tloss / denom, steps_run
 
@@ -467,6 +517,11 @@ class SelfPlayTrainer:
                 marker = self.output_dir / "retention_managed.json"
                 marker.write_text(json.dumps({"format": 1, "created_by": "neural-training-overhaul"}), encoding="utf-8")
             self._save_generation(best=not best_path.exists() and self.config.eval_interval > 0, initial=True)
+            if self.config.diagnostic_interval:
+                from detour.neural.anchor_diagnostics import policy_value_metrics
+                metrics = policy_value_metrics(self.model, self._expert.validation, self.device)
+                (self.output_dir / "initial_validation.json").write_text(
+                    json.dumps(metrics, indent=2), encoding="utf-8")
 
         for _ in range(target_iters):
             if cancel_token is not None and cancel_token.is_cancelled:
@@ -530,7 +585,10 @@ class SelfPlayTrainer:
                 break
             if sp_stats.games_completed != self.config.games_per_iteration or not samples:
                 raise RuntimeError("Self-play did not produce a complete training generation.")
-            self.replay_buffer.extend(samples)
+            if self._sourced is not None:
+                self._sourced.extend_generation(samples, sp_stats.provenance)
+            else:
+                self.replay_buffer.extend(samples)
             self.total_games += sp_stats.games_completed
 
             # 2. Gradient updates
@@ -545,6 +603,11 @@ class SelfPlayTrainer:
             if self.scheduler.last_epoch < self.scheduler.T_max:
                 self.scheduler.step()
             self.iteration = next_iter
+
+            if self.config.diagnostic_interval and self.iteration % self.config.diagnostic_interval == 0:
+                from detour.neural.anchor_diagnostics import policy_value_metrics
+                self._last_training_diagnostics["heldout_expert"] = policy_value_metrics(
+                    self.model, self._expert.validation, self.device)
 
             # 3. Periodic evaluation against frozen baseline
             eval_metrics: dict[str, float] = {}
@@ -594,6 +657,7 @@ class SelfPlayTrainer:
                 "generation_method": "mixed" if self.config.opponent_pool else "self_play",
                 "generation_provenance": sp_stats.provenance,
                 "movement_target_mass": float(np.mean([sample[1][:8].sum() for sample in samples])),
+                **self._last_training_diagnostics,
                 "eval_opponent": self.config.eval_opponent,
                 "eval_win_rate": round(eval_metrics["eval_win_rate"], 4)
                 if "eval_win_rate" in eval_metrics

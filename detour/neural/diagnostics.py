@@ -25,24 +25,33 @@ def replay_diagnostics(checkpoint, metadata):
     with np.load(path, allow_pickle=False) as data:
         if str(data["generation"]) != metadata.replay_generation:
             raise ValueError("Replay generation mismatch during diagnosis.")
-        policies, planes, values = data["policies"], data["planes"], data["values"]
-        if not len(policies):
-            return {"positions": 0, "path": str(path)}
-        plies = np.rint((1 - planes[:, 9, 0, 0]) * metadata.game_config.max_plies).astype(int)
-        movement = policies[:, :MOVE_ACTION_COUNT].sum(1)
-        wall_argmax = policies.argmax(1) >= MOVE_ACTION_COUNT
-        phase = []
-        for low, high in ((0, 1), (1, 8), (8, 16), (16, 30), (30, metadata.game_config.max_plies + 1)):
-            mask = (plies >= low) & (plies < high)
-            if mask.any():
-                phase.append({"ply_range": [low, high], "positions": int(mask.sum()),
-                              "move_target_mass": float(movement[mask].mean()),
-                              "wall_target_argmax_rate": float(wall_argmax[mask].mean())})
-        return {"path": str(path), "positions": len(policies),
-                "move_target_mass": float(movement.mean()),
-                "wall_target_argmax_rate": float(wall_argmax.mean()),
-                "draw_value_fraction": float((values == 0).mean()),
-                "value_mean": float(values.mean()), "by_ply": phase}
+        def summarize(policies, planes, values):
+            if not len(policies):
+                return {"positions": 0}
+            plies = np.rint((1 - planes[:, 9, 0, 0]) * metadata.game_config.max_plies).astype(int)
+            movement = policies[:, :MOVE_ACTION_COUNT].sum(1)
+            wall_argmax = policies.argmax(1) >= MOVE_ACTION_COUNT
+            phase = []
+            for low, high in ((0, 1), (1, 8), (8, 16), (16, 30), (30, metadata.game_config.max_plies + 1)):
+                mask = (plies >= low) & (plies < high)
+                if mask.any():
+                    phase.append({"ply_range": [low, high], "positions": int(mask.sum()),
+                                  "move_target_mass": float(movement[mask].mean()),
+                                  "wall_target_argmax_rate": float(wall_argmax[mask].mean())})
+            return {"positions": len(policies), "move_target_mass": float(movement.mean()),
+                    "wall_target_argmax_rate": float(wall_argmax.mean()),
+                    "draw_value_fraction": float((values == 0).mean()),
+                    "value_mean": float(values.mean()), "by_ply": phase}
+        if "sourced_format" in data:
+            sources = {name: summarize(data[f"{name}_policies"], data[f"{name}_planes"], data[f"{name}_values"])
+                       for name in ("self_play", "competent")}
+            return {"path": str(path), "positions": sum(row["positions"] for row in sources.values()),
+                    "online_sources": sources, "weights": json.loads(str(data["weights"])),
+                    "expert_provenance": json.loads(str(data["expert_provenance"])),
+                    "historical_fingerprints": json.loads(str(data["historical_fingerprints"])),
+                    "exact_dataset_sha256": (json.loads(str(data["exact_dataset_sha256"]))
+                                             if "exact_dataset_sha256" in data else None)}
+        return {"path": str(path), **summarize(data["policies"], data["planes"], data["values"])}
 
 
 def diagnose_checkpoint(checkpoint, *, budgets=(48, 256), seed=42, device="auto", tactical=True):

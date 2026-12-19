@@ -39,6 +39,98 @@ def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def compare_to_expert(report, candidate, baseline, *, simulations=96, min_families=12,
+                      max_reference_regression=0.05, max_tactical_regression=0.10):
+    """Conservative experimental selection on matched families and expert head-to-head.
+
+    The expert remains the selected checkpoint unless both paired strategic
+    evidence and the direct comparison support improvement. No champion state
+    is read or written.
+    """
+    from detour.neural.gauntlet import paired_interval
+    if min_families < 10 or not 0 <= max_reference_regression <= 1 or not 0 <= max_tactical_regression <= 1:
+        raise ValueError("Require at least 10 families and regression tolerances in [0,1].")
+    if candidate == baseline or report["format"] != 1:
+        raise ValueError("Require distinct candidate and expert identities in a format-1 gauntlet.")
+    identities = report["candidates"]
+    for name in (candidate, baseline):
+        identity = identities[name]
+        if _sha(identity["path"]) != identity["sha256"]:
+            raise ValueError(f"Evaluated checkpoint fingerprint changed: {name}")
+    blocks = [block for block in report["budgets"] if block["budget"]["simulations"] == simulations]
+    if len(blocks) != 1:
+        raise ValueError("A unique matched simulation budget is required.")
+    models = blocks[0]["models"]
+    challenger, expert = models[candidate], models[baseline]
+    reasons = []
+    deltas = {}
+    paired = {}
+    def game_scores(model, opponent):
+        rows = [row for row in model["games"] if row["opponent"] == opponent]
+        scores = {(row["family"], row["candidate_side"]): {"win": 1., "draw": .5, "loss": 0.}[row["result"]]
+                  for row in rows}
+        if len(rows) != len(scores) or any(side not in (0, 1) or (family, 1-side) not in scores
+                                          for family, side in scores):
+            raise ValueError("Unpaired or duplicate gauntlet games.")
+        return scores
+    reference_aliases = (("v1", "v1_heuristic", "heuristic"),
+                         ("v2", "v2_minimax", "minimax"), ("v3", "v3_mcts", "mcts"))
+    for aliases in reference_aliases:
+        labels = [name for name, identity in report["opponents"].items() if identity["agent_id"] in aliases]
+        if len(labels) != 1:
+            reasons.append(f"Require exactly one {aliases[0]} reference opponent.")
+            continue
+        label = labels[0]
+        candidate_scores, expert_scores = game_scores(challenger, label), game_scores(expert, label)
+        if not candidate_scores or candidate_scores.keys() != expert_scores.keys():
+            raise ValueError("Reference games differ between candidate and expert.")
+        families = {family for family, _ in candidate_scores}
+        changes = {family: np.mean([candidate_scores[(family, side)] - expert_scores[(family, side)]
+                                    for side in (0, 1)]) for family in families}
+        if len(families) < min_families:
+            reasons.append(f"{label}: insufficient paired families.")
+        delta = float(np.mean(list(changes.values())))
+        deltas[label] = delta
+        if delta < -max_reference_regression:
+            reasons.append(f"{label}: strategic score regressed beyond tolerance.")
+        for family, change in changes.items():
+            paired.setdefault(family, []).append(change)
+    if len(deltas) == len(reference_aliases) and any(len(row) != len(deltas) for row in paired.values()):
+        raise ValueError("Reference opponents have differing opening families.")
+    mean_deltas = [float(np.mean(row)) for _, row in sorted(paired.items())]
+    interval = paired_interval(mean_deltas)
+    if not mean_deltas or np.mean(mean_deltas) <= 0 or interval is None or interval[0] <= 0:
+        reasons.append("Paired reference score improvement is not established.")
+    direct_labels = [name for name, identity in report["opponents"].items()
+                     if identity.get("sha256") == identities[baseline]["sha256"]]
+    direct_score = None
+    if len(direct_labels) != 1:
+        reasons.append("Missing unique head-to-head against the original expert.")
+    else:
+        direct = game_scores(challenger, direct_labels[0])
+        direct_families = {family for family, _ in direct}
+        if direct_families != set(paired):
+            raise ValueError("Head-to-head opening families differ from the reference matches.")
+        direct_means = [float(np.mean([direct[(family, side)] for side in (0, 1)]))
+                        for family in sorted(direct_families)]
+        direct_score = float(np.mean(direct_means)) if direct_means else None
+        ci = paired_interval(direct_means)
+        if len(direct_families) < min_families or direct_score is None or direct_score <= .5 or ci is None or ci[0] <= .5:
+            reasons.append("Direct expert improvement is not established.")
+    def tactical_accuracy(model):
+        tactics = model.get("competency")
+        return tactics["action_passed"] / tactics["action_total"] if tactics and tactics["action_total"] else None
+    candidate_tactics, expert_tactics = tactical_accuracy(challenger), tactical_accuracy(expert)
+    if (candidate_tactics is None or expert_tactics is None
+            or candidate_tactics < expert_tactics - max_tactical_regression):
+        reasons.append("Tactical coverage is missing or accuracy regressed beyond tolerance.")
+    return {"candidate": candidate, "baseline": baseline, "selected": baseline if reasons else candidate,
+            "eligible": not reasons, "reasons": reasons, "reference_score_deltas": deltas,
+            "paired_mean_delta": float(np.mean(mean_deltas)) if mean_deltas else None,
+            "paired_delta_95": interval, "direct_expert_score": direct_score,
+            "simulations": simulations, "minimum_families": min_families}
+
+
 def _atomic_json(path, data):
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_text(json.dumps(data, indent=2), encoding="utf-8")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import math
 from typing import Any
 
 from detour.engine import GameConfig
@@ -35,6 +36,19 @@ class TrainingConfig:
     min_learning_rate: float = 1e-4
     weight_decay: float = 1e-4
     value_loss_weight: float = 1.0
+    policy_loss_weight: float = 1.0
+    expert_policy_weight: float = 1.0
+    expert_value_weight: float = 1.0
+    learning_rate_schedule: str = "cosine"
+    schedule_iterations: int | None = None
+    expert_dataset: str | None = None
+    expert_dataset_sha256: str | None = None
+    historical_checkpoint: str | None = None
+    historical_fingerprints: dict[str, str] | None = None
+    exact_dataset: str | None = None
+    exact_dataset_sha256: str | None = None
+    replay_proportions: dict[str, float] | None = None
+    diagnostic_interval: int = 0
     grad_clip_norm: float = 2.0
     use_amp: bool = True
     augment_symmetry: bool = True
@@ -58,6 +72,24 @@ class TrainingConfig:
 
     def __post_init__(self) -> None:
         require_movement_v2(self.to_dict(), "training configuration")
+
+    def validate_optimization(self) -> None:
+        if not (math.isfinite(self.learning_rate) and math.isfinite(self.min_learning_rate)
+                and 0 <= self.min_learning_rate <= self.learning_rate and self.learning_rate > 0):
+            raise ValueError("Learning rates must satisfy 0 <= minimum <= initial and initial > 0.")
+        if self.learning_rate_schedule not in ("cosine", "constant"):
+            raise ValueError("Unsupported learning-rate schedule.")
+        if self.schedule_iterations is not None and self.schedule_iterations < 1:
+            raise ValueError("Schedule iterations must be positive.")
+        for name in ("policy_loss_weight", "value_loss_weight", "expert_policy_weight",
+                     "expert_value_weight", "weight_decay", "grad_clip_norm"):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative.")
+        if self.policy_loss_weight + self.value_loss_weight == 0 or self.grad_clip_norm == 0:
+            raise ValueError("At least one loss and a positive gradient clipping threshold are required.")
+        if self.diagnostic_interval < 0 or (self.diagnostic_interval and not self.expert_dataset):
+            raise ValueError("Diagnostics require an expert dataset and a nonnegative interval.")
 
     def make_game_config(self) -> GameConfig:
         return GameConfig(
