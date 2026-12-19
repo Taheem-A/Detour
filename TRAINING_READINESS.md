@@ -1,6 +1,10 @@
 # Training readiness and overnight planning
 
-## Movement v2 — current recommendation
+## Training overhaul — current recommendation
+
+The original 1,500-iteration movement-v2 run was functionally successful but strategically weak. Both historical V4 checkpoints reproduced zero pawn movement against V1. The prior overnight configuration below is historical. Use the evidence and staged expert/gauntlet commands in [the neural training overhaul report](docs/NEURAL_TRAINING_OVERHAUL.md) for subsequent experiments. The new infrastructure has passed bounded CPU/CUDA validation, while playing strength against competent opponents remains unestablished.
+
+## Movement v2 — previous recommendation (historical)
 
 **Decision: ready for bounded movement-v2 self-play and review.** Actual CUDA BF16 training, checkpoint resumption, complete gameplay and independent solver/trajectory checks have passed. For sustained unattended runs, full-buffer snapshot I/O, thermal behaviour, and long-horizon learning remain unmeasured.
 

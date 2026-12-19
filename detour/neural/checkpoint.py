@@ -32,6 +32,8 @@ class CheckpointMetadata:
     metrics_history: list[dict[str, Any]] = field(default_factory=list)
     notes: str = ""
     replay_generation: str | None = None
+    training_config: dict[str, Any] | None = None
+    initialization: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.network_config.board_size != self.game_config.board_size:
@@ -53,6 +55,8 @@ class CheckpointMetadata:
             "metrics_history": self.metrics_history,
             "notes": self.notes,
             "replay_generation": self.replay_generation,
+            "training_config": self.training_config,
+            "initialization": self.initialization,
         }
 
     @classmethod
@@ -71,6 +75,8 @@ class CheckpointMetadata:
             metrics_history=list(data.get("metrics_history", [])),
             notes=str(data.get("notes", "")),
             replay_generation=data.get("replay_generation"),
+            training_config=data.get("training_config"),
+            initialization=data.get("initialization"),
         )
 
 

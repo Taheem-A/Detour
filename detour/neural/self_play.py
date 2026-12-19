@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 import multiprocessing as mp
 import time
 from typing import Any
@@ -12,60 +11,10 @@ import numpy as np
 import torch
 
 from detour.agents.base import CancelToken
-from detour.engine import Action, GameConfig, GameState, Outcome
+from detour.engine import GameConfig, GameState, Outcome
 from detour.neural.encoding import encode_legal_mask, encode_state
 from detour.neural.network import DetourResNet, NetworkConfig
-
-
-class _PUCTNode:
-    """Lightweight PUCT tree node used inside lockstep batched self-play."""
-
-    __slots__ = (
-        "state",
-        "parent",
-        "action",
-        "action_idx",
-        "prior",
-        "children",
-        "visits",
-        "value_sum",
-        "is_expanded",
-    )
-
-    def __init__(
-        self,
-        state: GameState,
-        parent: _PUCTNode | None = None,
-        action: Action | None = None,
-        action_idx: int = -1,
-        prior: float = 1.0,
-    ) -> None:
-        self.state = state
-        self.parent = parent
-        self.action = action
-        self.action_idx = action_idx
-        self.prior = prior
-        self.children: list[_PUCTNode] = []
-        self.visits: int = 0
-        self.value_sum: float = 0.0
-        self.is_expanded: bool = False
-
-    @property
-    def q_value(self) -> float:
-        return self.value_sum / self.visits if self.visits > 0 else 0.0
-
-    def select_child(self, c_puct: float) -> _PUCTNode:
-        sqrt_parent = math.sqrt(max(1, self.visits))
-        best_child = self.children[0]
-        best_score = -1e18
-        for child in self.children:
-            q = child.value_sum / child.visits if child.visits > 0 else 0.0
-            u = c_puct * child.prior * sqrt_parent / (1.0 + child.visits)
-            score = q + u
-            if score > best_score:
-                best_score = score
-                best_child = child
-        return best_child
+from detour.neural.puct import PUCTNode as _PUCTNode, expand as _expand_puct_node, backpropagate as _backprop_puct, value_for_p0, winning_moves, immediate_wins, visit_policy, greedy_child
 
 
 @dataclass
@@ -90,55 +39,7 @@ class SelfPlayBatchStats:
     avg_plies: float
     elapsed_s: float
     cancelled: bool
-
-
-def _expand_puct_node(
-    node: _PUCTNode,
-    probs: np.ndarray,
-    rng: np.random.Generator,
-    *,
-    add_dirichlet: bool,
-    dirichlet_alpha: float,
-    dirichlet_epsilon: float,
-) -> None:
-    legal_indices = node.state.legal_action_indices()
-    if not legal_indices:
-        node.is_expanded = True
-        return
-    priors = np.array([float(probs[idx]) for idx in legal_indices], dtype=np.float64)
-    total = priors.sum()
-    if total <= 1e-12 or not np.isfinite(total):
-        priors = np.full(len(legal_indices), 1.0 / len(legal_indices), dtype=np.float64)
-    else:
-        priors /= total
-    if add_dirichlet and dirichlet_epsilon > 0.0 and len(legal_indices) > 1:
-        noise = rng.dirichlet(
-            np.full(len(legal_indices), dirichlet_alpha, dtype=np.float64)
-        )
-        priors = (1.0 - dirichlet_epsilon) * priors + dirichlet_epsilon * noise
-
-    codec = node.state.codec
-    node.children = [
-        _PUCTNode(
-            state=node.state.apply_action_index(idx, validate=False),
-            parent=node,
-            action=codec.decode(idx),
-            action_idx=idx,
-            prior=float(priors[i]),
-        )
-        for i, idx in enumerate(legal_indices)
-    ]
-    node.is_expanded = True
-
-
-def _backprop_puct(leaf: _PUCTNode, v_p0: float) -> None:
-    cur: _PUCTNode | None = leaf
-    while cur is not None:
-        cur.visits += 1
-        if cur.parent is not None:
-            mover = cur.parent.state.current_player
-            cur.value_sum += v_p0 if mover == 0 else -v_p0
-        cur = cur.parent
+    provenance: dict[str, Any] | None = None
 
 
 def generate_self_play_games_batched(
@@ -155,6 +56,8 @@ def generate_self_play_games_batched(
     device: torch.device | None = None,
     seed: int = 42,
     cancel_token: CancelToken | None = None,
+    tactical_search: bool = False,
+    root_noise_mode: str = "uniform_actions",
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Generate `num_games` self-play games running `batch_games` concurrently with batched inference."""
     if num_games < 1 or mcts_simulations < 1 or batch_games < 1:
@@ -199,15 +102,19 @@ def generate_self_play_games_batched(
             active_states = [states[i] for i in active_ids]
             root_probs_batch, _ = model.predict_batch(active_states, device=dev)
             roots: list[_PUCTNode] = []
+            forced: list[tuple[int, ...]] = []
             for st, r_probs in zip(active_states, root_probs_batch):
                 rnode = _PUCTNode(st)
+                wins = immediate_wins(st) if tactical_search else ()
+                forced.append(wins)
                 _expand_puct_node(
                     rnode,
                     r_probs,
                     rng,
-                    add_dirichlet=True,
+                    add_dirichlet=not wins,
                     dirichlet_alpha=dirichlet_alpha,
                     dirichlet_epsilon=dirichlet_epsilon,
+                    tactical=tactical_search, defend=True, noise_mode=root_noise_mode, forced_indices=wins,
                 )
                 roots.append(rnode)
 
@@ -218,7 +125,9 @@ def generate_self_play_games_batched(
                     break
 
                 eval_leaves: list[_PUCTNode] = []
-                for root in roots:
+                for root, wins in zip(roots, forced):
+                    if wins:
+                        continue
                     node = root
                     while node.is_expanded and node.children and not node.state.is_terminal:
                         node = node.select_child(c_puct)
@@ -239,12 +148,10 @@ def generate_self_play_games_batched(
                                 add_dirichlet=False,
                                 dirichlet_alpha=dirichlet_alpha,
                                 dirichlet_epsilon=0.0,
+                                tactical=tactical_search,
                             )
-                        v_p0 = (
-                            float(val_i)
-                            if leaf.state.current_player == 0
-                            else -float(val_i)
-                        )
+                        leaf_value = 1.0 if tactical_search and winning_moves(leaf.state) else float(val_i)
+                        v_p0 = value_for_p0(leaf.state, leaf_value)
                         _backprop_puct(leaf, v_p0)
 
             if cancelled:
@@ -252,17 +159,10 @@ def generate_self_play_games_batched(
 
             # Select next action per active game and record training targets
             next_active: list[int] = []
-            for gid, root in zip(active_ids, roots):
+            for gid, root, wins in zip(active_ids, roots, forced):
                 st = states[gid]
                 policy = np.zeros(action_space, dtype=np.float32)
-                visits = np.array([ch.visits for ch in root.children], dtype=np.float64)
-                total_v = visits.sum()
-                if total_v <= 0:
-                    probs_sel = np.array([ch.prior for ch in root.children], dtype=np.float64)
-                    probs_sel /= max(1e-12, probs_sel.sum())
-                else:
-                    probs_sel = visits / total_v
-
+                probs_sel = (np.full(len(wins), 1 / len(wins)) if wins else visit_policy(root))
                 for ch, pr in zip(root.children, probs_sel):
                     policy[ch.action_idx] = float(pr)
 
@@ -281,9 +181,7 @@ def generate_self_play_games_batched(
                     chosen_idx = int(rng.choice(len(root.children), p=probs_sel))
                     chosen_child = root.children[chosen_idx]
                 else:
-                    chosen_child = max(
-                        root.children, key=lambda c: (c.visits, c.q_value, c.prior)
-                    )
+                    chosen_child = root.children[0] if wins else greedy_child(root)
 
                 assert chosen_child.action is not None
                 nxt_state = st.apply_action(chosen_child.action, validate=False)
@@ -340,6 +238,8 @@ def _cpu_self_play_worker(payload: dict[str, Any]) -> dict[str, Any]:
         temp_threshold_ply=int(payload["temp_threshold_ply"]),
         device=torch.device("cpu"),
         seed=int(payload["seed"]),
+        tactical_search=bool(payload["tactical_search"]),
+        root_noise_mode=payload["root_noise_mode"],
     )
     return {
         "samples": samples,
@@ -364,6 +264,8 @@ def generate_self_play_games_mp(
     temp_threshold_ply: int = 14,
     seed: int = 42,
     cancel_token: CancelToken | None = None,
+    tactical_search: bool = False,
+    root_noise_mode: str = "uniform_actions",
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, float]], SelfPlayBatchStats]:
     """Windows spawn-safe multi-worker CPU self-play generator."""
     if num_games < 1 or num_workers < 1 or mcts_simulations < 1:
@@ -390,6 +292,8 @@ def generate_self_play_games_mp(
                 "dirichlet_epsilon": dirichlet_epsilon,
                 "temp_threshold_ply": temp_threshold_ply,
                 "seed": seed + w * 10_007,
+                "tactical_search": tactical_search,
+                "root_noise_mode": root_noise_mode,
             }
         )
 

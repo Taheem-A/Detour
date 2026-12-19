@@ -79,6 +79,7 @@
 ### Hardware & Training Strategy
 
 - Self-play runs game logic on CPU with batched GPU inference (or optional CPU inference when batch size = 1 is faster — explicitly measured by `detour.benchmark.profiler`).
+- The guided research workflow adds shared lazy PUCT, versioned expert data and held-out supervision, learner-only mixed-opponent generation, paired gauntlets, tactical checks, immutable champion selection and optional retention. See [the overhaul report](NEURAL_TRAINING_OVERHAUL.md).
 - Training uses `torch.amp.autocast` (FP16/BF16 on CUDA when supported, clean FP32 fallback on CPU), AdamW optimizer, cosine/step LR schedule, L2 weight decay, cross-entropy policy loss + MSE value loss, 4x $D_2$ symmetry augmentation, ring replay buffer, checkpoint save/resume, and periodic evaluation matches against frozen baseline agents.
 
 ---

@@ -1,8 +1,7 @@
-"""V4 — AlphaZero-inspired PUCT Neural Monte Carlo Tree Search agent."""
+"""V4 â€” AlphaZero-inspired PUCT Neural Monte Carlo Tree Search agent."""
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 import time
 
@@ -20,78 +19,17 @@ from detour.agents.base import (
 from detour.engine import Action, GameState
 from detour.neural.checkpoint import CheckpointMetadata, load_checkpoint
 from detour.neural.network import DetourResNet, NetworkConfig, resolve_torch_device
-
-
-class _PUCTNode:
-    """Tree node for PUCT neural MCTS storing statistics from parent's mover perspective."""
-
-    __slots__ = (
-        "state",
-        "parent",
-        "action",
-        "action_idx",
-        "prior",
-        "children",
-        "visits",
-        "value_sum",
-        "virtual_loss",
-        "is_expanded",
-        "nn_value_cur",
-    )
-
-    def __init__(
-        self,
-        state: GameState,
-        parent: _PUCTNode | None = None,
-        action: Action | None = None,
-        action_idx: int = -1,
-        prior: float = 1.0,
-    ) -> None:
-        self.state = state
-        self.parent = parent
-        self.action = action
-        self.action_idx = action_idx
-        self.prior = prior
-        self.children: list[_PUCTNode] = []
-        self.visits: int = 0
-        self.value_sum: float = 0.0
-        self.virtual_loss: int = 0
-        self.is_expanded: bool = False
-        self.nn_value_cur: float = 0.0
-
-    @property
-    def q_value(self) -> float:
-        return self.value_sum / self.visits if self.visits > 0 else 0.0
-
-    def effective_q(self) -> float:
-        eff_n = self.visits + self.virtual_loss
-        if eff_n <= 0:
-            return 0.0
-        return (self.value_sum - self.virtual_loss) / eff_n
-
-    def select_child(self, c_puct: float) -> _PUCTNode:
-        sqrt_parent = math.sqrt(max(1, self.visits + self.virtual_loss))
-        best_child = self.children[0]
-        best_score = -1e18
-        for child in self.children:
-            eff_n = child.visits + child.virtual_loss
-            q = child.effective_q()
-            u = c_puct * child.prior * sqrt_parent / (1.0 + eff_n)
-            score = q + u
-            if score > best_score:
-                best_score = score
-                best_child = child
-        return best_child
+from detour.neural.puct import PUCTNode as _PUCTNode, expand, backpropagate, value_for_p0, winning_moves, immediate_wins, visit_policy, greedy_child
 
 
 class NeuralMCTSAgent(Agent):
-    """V4 — Neural-guided PUCT MCTS using DetourResNet policy priors and value estimates.
+    """V4 â€” Neural-guided PUCT MCTS using DetourResNet policy priors and value estimates.
 
     Clearly identifies untrained weights whenever loaded without completed training steps.
     """
 
     agent_id = "v4_neural_mcts"
-    display_name = "V4 — Neural MCTS (PUCT)"
+    display_name = "V4 â€” Neural MCTS (PUCT)"
     tier = "V4"
 
     def __init__(
@@ -111,6 +49,8 @@ class NeuralMCTSAgent(Agent):
         dirichlet_epsilon: float = 0.0,
         temperature: float = 0.0,
         seed: int | None = None,
+        tactical_search: bool = True,
+        root_noise_mode: str = "uniform_actions",
     ) -> None:
         self.device = (
             device
@@ -141,6 +81,8 @@ class NeuralMCTSAgent(Agent):
                     self.model = DetourResNet(cfg).to(self.device).eval()
             self.is_trained = False
 
+        self.tactical_search = tactical_search
+        self.root_noise_mode = root_noise_mode
         self.c_puct = c_puct
         self.default_simulations = default_simulations
         self.default_time_limit_s = default_time_limit_s
@@ -162,49 +104,12 @@ class NeuralMCTSAgent(Agent):
                 f"Select a matching checkpoint or change board size."
             )
 
-    def _expand_node(
-        self, node: _PUCTNode, probs: np.ndarray, add_dirichlet: bool = False
-    ) -> None:
-        legal_indices = node.state.legal_action_indices()
-        if not legal_indices:
-            node.is_expanded = True
-            return
+    def _expand_node(self, node: _PUCTNode, probs: np.ndarray, add_dirichlet=False):
+        expand(node, probs, self._rng, add_dirichlet=add_dirichlet,
+               dirichlet_alpha=self.dirichlet_alpha, dirichlet_epsilon=self.dirichlet_epsilon,
+               tactical=self.tactical_search, defend=node.parent is None, noise_mode=self.root_noise_mode)
 
-        priors = np.array([float(probs[idx]) for idx in legal_indices], dtype=np.float64)
-        total = priors.sum()
-        if total <= 1e-12 or not np.isfinite(total):
-            priors = np.full(len(legal_indices), 1.0 / len(legal_indices), dtype=np.float64)
-        else:
-            priors /= total
-
-        if add_dirichlet and self.dirichlet_epsilon > 0.0 and len(legal_indices) > 1:
-            noise = self._rng.dirichlet(
-                np.full(len(legal_indices), self.dirichlet_alpha, dtype=np.float64)
-            )
-            priors = (1.0 - self.dirichlet_epsilon) * priors + self.dirichlet_epsilon * noise
-
-        codec = node.state.codec
-        node.children = [
-            _PUCTNode(
-                state=node.state.apply_action_index(idx, validate=False),
-                parent=node,
-                action=codec.decode(idx),
-                action_idx=idx,
-                prior=float(priors[i]),
-            )
-            for i, idx in enumerate(legal_indices)
-        ]
-        node.is_expanded = True
-
-    @staticmethod
-    def _backpropagate(leaf: _PUCTNode, v_p0: float) -> None:
-        cur: _PUCTNode | None = leaf
-        while cur is not None:
-            cur.visits += 1
-            if cur.parent is not None:
-                mover = cur.parent.state.current_player
-                cur.value_sum += v_p0 if mover == 0 else -v_p0
-            cur = cur.parent
+    _backpropagate = staticmethod(backpropagate)
 
     def search_with_policy(
         self,
@@ -242,9 +147,10 @@ class NeuralMCTSAgent(Agent):
 
         # Eager expansion requires a whole legal-action layer. If the ceiling
         # cannot accommodate it, return a legal fallback without expanding.
-        if ((max_nodes is not None and max_nodes < 1 + len(legal_indices))
-                or (cancel_token is not None and cancel_token.is_cancelled)
-                or (deadline is not None and time.perf_counter() >= deadline)):
+        stopped = ((cancel_token is not None and cancel_token.is_cancelled)
+                   or (deadline is not None and time.perf_counter() >= deadline))
+        wins = immediate_wins(state, legal_indices) if self.tactical_search and not stopped else ()
+        if (stopped or (not wins and max_nodes is not None and max_nodes < 1 + len(legal_indices))):
             policy = np.zeros(action_space, dtype=np.float32)
             policy[list(legal_indices)] = 1 / len(legal_indices)
             return AgentDecision(
@@ -254,6 +160,20 @@ class NeuralMCTSAgent(Agent):
                 is_untrained_model=not self.is_trained,
                 cancelled=bool(cancel_token and cancel_token.is_cancelled),
                 notes="Search stopped before root expansion.",
+            ), policy
+        # An immediate terminal victory is a proof, regardless of network probability.
+        if wins:
+            policy = np.zeros(action_space, dtype=np.float32)
+            policy[list(wins)] = 1.0 / len(wins)
+            index = int(self._rng.choice(wins)) if temp > 1e-4 else wins[0]
+            action = state.codec.decode(index)
+            return AgentDecision(
+                action=action, agent_id=self.agent_id,
+                decision_time_s=time.perf_counter() - t0,
+                proof_status=ProofStatus.PROVEN_WIN, value_estimate=1.0,
+                search_depth=1, principal_variation=[action],
+                is_untrained_model=not self.is_trained,
+                notes="Exact immediate terminal victory.",
             ), policy
         # Evaluate and expand root
         root = _PUCTNode(state)
@@ -280,6 +200,11 @@ class NeuralMCTSAgent(Agent):
             seen_leaf_ids: set[int] = set()
 
             for _ in range(wave_size):
+                if cancel_token is not None and cancel_token.is_cancelled:
+                    cancelled = True
+                    break
+                if deadline is not None and time.perf_counter() >= deadline:
+                    break
                 node = root
                 path: list[_PUCTNode] = [root]
                 while node.is_expanded and node.children and not node.state.is_terminal:
@@ -320,45 +245,23 @@ class NeuralMCTSAgent(Agent):
                         else:
                             self._expand_node(leaf, probs_i, add_dirichlet=False)
                             nodes_created += len(leaf.children)
-                    v_p0 = (
-                        float(val_i)
-                        if leaf.state.current_player == 0
-                        else -float(val_i)
-                    )
+                    leaf_value = 1.0 if self.tactical_search and winning_moves(leaf.state) else float(val_i)
+                    v_p0 = value_for_p0(leaf.state, leaf_value)
                     self._backpropagate(leaf, v_p0)
                     sims_done += 1
 
-        # Build visit-count distribution strictly over legal actions
+        # Training targets are raw visits; temperature only changes action sampling.
         policy = np.zeros(action_space, dtype=np.float32)
-        visits_arr = np.array([ch.visits for ch in root.children], dtype=np.float64)
-        total_visits = visits_arr.sum()
-
-        if total_visits <= 0:
-            # Fallback to masked NN priors if cancelled before 1 simulation
-            for ch in root.children:
-                policy[ch.action_idx] = float(ch.prior)
-            best_child = max(root.children, key=lambda c: c.prior)
+        probs = visit_policy(root)
+        for child, probability in zip(root.children, probs):
+            policy[child.action_idx] = float(probability)
+        visits_arr = np.asarray([child.visits for child in root.children], dtype=np.float64)
+        if not visits_arr.sum() or temp <= 1e-4:
+            best_child = greedy_child(root)
         else:
-            if temp <= 1e-4:
-                # Deterministic argmax visit count (tie-break by Q-value, then prior)
-                best_child = max(
-                    root.children,
-                    key=lambda c: (c.visits, c.q_value, c.prior),
-                )
-                # Policy training target always reflects proportional visit distribution
-                for ch in root.children:
-                    policy[ch.action_idx] = float(ch.visits / total_visits)
-            else:
-                scaled = np.power(visits_arr, 1.0 / temp)
-                scaled_sum = scaled.sum()
-                if scaled_sum <= 1e-12 or not np.isfinite(scaled_sum):
-                    probs_choice = visits_arr / total_visits
-                else:
-                    probs_choice = scaled / scaled_sum
-                for ch in root.children:
-                    policy[ch.action_idx] = float(ch.visits / total_visits)
-                chosen_i = int(self._rng.choice(len(root.children), p=probs_choice))
-                best_child = root.children[chosen_i]
+            scaled = np.power(visits_arr / visits_arr.max(), 1.0 / temp)
+            choice_probs = scaled / scaled.sum()
+            best_child = root.children[int(self._rng.choice(len(root.children), p=choice_probs))]
 
         # Normalize policy target cleanly
         p_sum = float(policy.sum())
@@ -399,7 +302,7 @@ class NeuralMCTSAgent(Agent):
 
         untrained_flag = not self.is_trained
         status_note = (
-            "WARNING: UNTRAINED neural weights (random initialization) — not a strong AI."
+            "WARNING: UNTRAINED neural weights (random initialization) â€” not a strong AI."
             if untrained_flag
             else f"Trained checkpoint ({self.checkpoint_path.name if self.checkpoint_path else 'in-memory'})"
         )

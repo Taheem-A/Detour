@@ -1,6 +1,25 @@
 # Detour — Reinforcement Learning & Training Guide
 
-## 1. Training Pipeline Architecture
+## Guided training and model selection
+
+See [the overhaul report](NEURAL_TRAINING_OVERHAUL.md) for the measured investigation, limitations and exact next-run PowerShell commands. The original self-play pipeline remains available through the historical profiles below. For new experiments, use the following staged commands in separate directories:
+
+| Command | Purpose |
+|---|---|
+| diagnose --checkpoint PATH --output JSON | Per-turn V1 diagnostics, replay phase distribution, value and tactics. Add --legacy-search for original search. |
+| competency --checkpoints PATH ... --sims 48 256 --output JSON | Compare policy, visit distribution, exact/heuristic expectations and raw values. |
+| expert-data --output NPZ --families 24 | Versioned V1/V2 traces and opening-family-separated dataset. |
+| pretrain --dataset NPZ --output-dir DIR | Supervised policy/value weights selected on held-out loss. |
+| train --profile guided_short --init-weights PATH --output-dir DIR | Fresh optimizer, replay and schedule from weights, with mixed opponents and tactical/category noise. |
+| gauntlet --candidates NAME=PATH ... --output JSON | Paired openings, competent opponents and tactical tests. |
+| promote --report JSON --candidate NAME --champion-dir DIR | Preview configurable promotion; --apply publishes an immutable champion. |
+| checkpoint-cleanup --run-dir DIR --every 50 | Preview old archives and unreferenced replay removal in a managed new run. |
+
+Guided profiles are guided_smoke (2×4 games), guided_short (8×8), guided_medium (40×8) and guided_overnight (200×8). They start with a compact network and a 50/25/25 self/V1/V2 opponent pool, exact local tactics, category-balanced root noise and no random-only legacy evaluation. Non-smoke profiles use 48 simulations, capacity 30,000 and 30 updates per iteration. Repeat --opponent SPEC WEIGHT to change the pool. Use an immutable named checkpoint for a historical/champion opponent. A current opponent freezes the iteration-start weights, while self records learner search on both sides. Pure legacy self-play uses action-level noise and no tactical guard; choose --tactical-search and --root-noise action_type independently.
+
+For exact resume, the CLI restores the stored training configuration and checks overrides. Old movement-v2 checkpoints can resume using their original metrics.json configuration and matching immutable replay. Incompatible optimizer/replay/search settings require a new weights-only run with --init-weights. The checkpoint format and action dimensions remain unchanged. A guided run's latest.pt is resumable; a supervised best_validation.pt and an external champion are inference/initialization weights, with exact resumption performed from the original RL generation instead.
+
+## 1. Original Training Pipeline Architecture
 
 Detour implements a complete local AlphaZero-inspired self-play loop (`detour/neural/`):
 
