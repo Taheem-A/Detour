@@ -138,7 +138,7 @@ class ReplayBuffer:
             cap = capacity if capacity is not None else stored_cap
             buf = cls(capacity=cap, board_size=board_size, seed=seed)
             size, cursor = int(data["size"]), int(data["cursor"])
-            if not (0 <= size <= stored_cap and 0 <= cursor < stored_cap):
+            if not (0 <= size <= stored_cap and 0 <= cursor < stored_cap) or (size < stored_cap and cursor != size):
                 raise ValueError("Invalid replay buffer ring metadata.")
             planes, policies = data["planes"], data["policies"]
             masks, values = data["masks"], data["values"]
@@ -167,4 +167,6 @@ class ReplayBuffer:
                     buf.add(planes[i], policies[i], masks[i], float(values[i]))
             if "rng_state" in data:
                 buf._rng.bit_generator.state = json.loads(str(data["rng_state"]))
+            elif expected_generation is not None:
+                raise ValueError("Generation-matched replay is missing its sampling RNG state.")
         return buf

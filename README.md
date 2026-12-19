@@ -10,6 +10,10 @@ Detour is a locally executable abstract strategy game and experimental AI resear
 
 Detour supports ordinary orthogonal steps, straight jumps over an adjacent opponent and conditional diagonal movement when the straight jump is obstructed. Each movement resolves to a legal landing in one turn. The 7x7 action space contains 92 indices. See [MOVEMENT_V2.md](MOVEMENT_V2.md) for rules, version compatibility and validation. Historical no-jump artifacts require the original checkout.
 
+## Neural training overhaul (movement v2)
+
+The extended experiment exposed opening wall-only policy collapse and poor play against competent references. The new neural research pipeline supports expert datasets, supervised initialization, mixed-opponent training, paired-opening gauntlets, tactical competency, explicit champion selection and safe retention previews. The pilot improved movement and tactics but did not establish strength against V1 or V2. See [the overhaul report](docs/NEURAL_TRAINING_OVERHAUL.md) and [training commands](docs/TRAINING.md).
+
 ## Independent pre-training audit (historical no-jump)
 
 The baseline and audit branch are described in [AUDIT.md](AUDIT.md). See [DEFECTS.md](DEFECTS.md) for the confirmed defects and [VALIDATION.md](VALIDATION.md) for independent checks. Measured benchmark and CUDA training results are in [BENCHMARKS.md](BENCHMARKS.md), with a conditional sustained-training recommendation in [TRAINING_READINESS.md](TRAINING_READINESS.md).

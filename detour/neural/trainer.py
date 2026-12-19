@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import hashlib
 from pathlib import Path
 import random
 import shutil
@@ -71,11 +72,28 @@ class SelfPlayTrainer:
         output_dir: str | Path,
         *,
         resume_from: str | Path | None = None,
+        initialize_from: str | Path | None = None,
     ) -> None:
         for name in ("iterations", "games_per_iteration", "mcts_simulations", "self_play_batch_games",
                      "self_play_workers", "replay_buffer_capacity", "batch_size", "train_steps_per_iteration"):
             if getattr(config, name) < 1:
                 raise ValueError(f"{name} must be positive.")
+        if resume_from is not None and initialize_from is not None:
+            raise ValueError("Choose exact resume or weights-only initialization.")
+        if config.root_noise_mode not in ("uniform_actions", "action_type"):
+            raise ValueError("Unknown root-noise mode.")
+        if config.archive_interval < 0 or config.mixed_opening_plies < 0:
+            raise ValueError("Archive interval and opening plies cannot be negative.")
+        if config.opponent_pool is not None:
+            from detour.neural.mixed import pin_checkpoint_opponents
+            config.opponent_pool, fingerprints = pin_checkpoint_opponents(config.opponent_pool)
+            if config.opponent_fingerprints is not None and config.opponent_fingerprints != fingerprints:
+                raise ValueError("Frozen opponent checkpoint identities no longer match configuration.")
+            config.opponent_fingerprints = fingerprints or None
+            if config.self_play_workers != 1:
+                raise ValueError("Mixed generation currently uses one coordinator.")
+            if config.eval_interval:
+                raise ValueError("Mixed training uses the separate held-out gauntlet; set eval_interval=0.")
         self.config = config
         self.output_dir = Path(output_dir)
         self.device = resolve_torch_device(config.device)
@@ -91,11 +109,31 @@ class SelfPlayTrainer:
         self.best_eval_win_rate: float = -1.0
         self.metrics_history: list[dict[str, Any]] = []
         self._expected_latest_generation: str | None = None
+        self._failed = False
+        self.initialization: dict[str, Any] | None = None
+        self._initial_is_trained = False
 
         if resume_from is not None:
             resume_path = Path(resume_from)
             model, meta, payload = load_checkpoint(resume_path, device=self.device)
             self.model = model
+            self.initialization = meta.initialization
+            self._initial_is_trained = meta.is_trained
+            stored_cfg = meta.training_config
+            if stored_cfg is None:
+                metrics = resume_path.parent / "metrics.json"
+                if metrics.is_file():
+                    stored_cfg = TrainingConfig.from_dict(
+                        json.loads(metrics.read_text(encoding="utf-8"))["config"]).to_dict()
+            if stored_cfg is not None:
+                stored_cfg = TrainingConfig.from_dict(stored_cfg).to_dict()
+                current = config.to_dict()
+                mismatches = [key for key in stored_cfg if key not in ("iterations", "run_name", "profile_name")
+                              and stored_cfg[key] != current.get(key)]
+                if mismatches:
+                    raise ValueError("Incompatible exact resume configuration: " + ", ".join(mismatches))
+            else:
+                raise ValueError("Missing exact training configuration. Initialize weights in a new run instead.")
             self.config.seed = meta.seed
             _set_global_seeds(meta.seed)
             # Branching from an older generation must preserve existing run files.
@@ -122,9 +160,10 @@ class SelfPlayTrainer:
                     raise ValueError("Invalid checkpoint replay generation.")
                 buf_candidate = resume_path.parent / f"replay_{generation}.npz"
                 self.replay_buffer = ReplayBuffer.load(
-                    buf_candidate, capacity=config.replay_buffer_capacity,
-                    expected_generation=generation,
+                    buf_candidate, expected_generation=generation,
                 )
+                if self.replay_buffer.capacity != config.replay_buffer_capacity:
+                    raise ValueError("Replay capacity differs; exact resume requires the original capacity.")
                 if self.replay_buffer.board_size != self.game_config.board_size:
                     raise ValueError("Replay buffer board size does not match checkpoint.")
             elif self.total_games or self.total_train_steps or self.iteration:
@@ -139,9 +178,22 @@ class SelfPlayTrainer:
                     seed=config.seed,
                 )
         else:
-            if (self.output_dir / "latest.pt").exists():
+            if self.output_dir.exists() and (any(self.output_dir.glob("*.pt")) or any(self.output_dir.glob("replay_*.npz"))):
                 raise ValueError("Output directory already contains a training run; resume it or choose a new directory.")
-            self.model = DetourResNet(self.net_config).to(self.device)
+            if initialize_from is not None:
+                source = Path(initialize_from)
+                digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                self.model, metadata, _ = load_checkpoint(source, device=self.device)
+                if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+                    raise ValueError("Initialization checkpoint changed during loading.")
+                if metadata.network_config != self.net_config or metadata.game_config != self.game_config:
+                    raise ValueError("Weights-only initialization requires matching network and game configuration.")
+                self._initial_is_trained = metadata.is_trained
+                self.initialization = {"kind": "weights_only", "source": str(source.resolve()),
+                                       "sha256": digest, "source_steps": metadata.total_train_steps,
+                                       "source_notes": metadata.notes}
+            else:
+                self.model = DetourResNet(self.net_config).to(self.device)
             self._loaded_payload = None
             self.replay_buffer = ReplayBuffer(
                 capacity=config.replay_buffer_capacity,
@@ -201,13 +253,15 @@ class SelfPlayTrainer:
             iteration=self.iteration,
             total_games=self.total_games,
             total_train_steps=self.total_train_steps,
-            is_trained=(self.total_train_steps > 0),
+            is_trained=(self.total_train_steps > 0 or self._initial_is_trained),
             best_eval_win_rate=max(0.0, self.best_eval_win_rate),
             seed=self.config.seed,
             created_utc=datetime.now(timezone.utc).isoformat(),
             metrics_history=list(self.metrics_history),
             notes=notes or f"Profile={self.config.profile_name}, device={self.device.type}",
             replay_generation=generation,
+            training_config=self.config.to_dict(),
+            initialization=self.initialization,
         )
 
     def _save_generation(self, *, best: bool = False, initial: bool = False) -> None:
@@ -217,7 +271,7 @@ class SelfPlayTrainer:
         self.replay_buffer.save(buffer_path, generation=generation)
         meta = self._build_metadata(generation=generation)
         paths = []
-        if not initial:
+        if not initial and self.config.archive_interval and self.iteration % self.config.archive_interval == 0:
             archive = self.output_dir / f"iter_{self.iteration:04d}.pt"
             if archive.exists():
                 archive = self.output_dir / f"iter_{self.iteration:04d}_{generation}.pt"
@@ -319,11 +373,12 @@ class SelfPlayTrainer:
             neural_agent = NeuralMCTSAgent(
                 model=self.model,
                 device=self.device,
-                is_trained=(self.total_train_steps > 0),
+                is_trained=(self.total_train_steps > 0 or self._initial_is_trained),
                 c_puct=self.config.c_puct,
                 default_simulations=self.config.eval_simulations,
                 eval_batch_size=4,
                 seed=seed,
+                tactical_search=self.config.tactical_search,
             )
             if self.config.eval_opponent == "v1_heuristic":
                 opp_agent = HeuristicAgent(seed=seed + 500)
@@ -369,14 +424,22 @@ class SelfPlayTrainer:
         cancel_token: CancelToken | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
     ) -> TrainingRunResult:
+        # An exception can leave in-memory optimizer and replay changes that
+        # have not been published; reopen the last immutable generation.
+        if self._failed:
+            raise RuntimeError("Previous training attempt failed; reopen the last saved checkpoint.")
         # Prevent concurrent trainers (including stale objects) from publishing to the same run.
         with FileLock(str(self.output_dir / ".training.lock"), timeout=0):
             latest = self.output_dir / "latest.pt"
             actual = inspect_checkpoint(latest).replay_generation if latest.exists() else None
             if actual != self._expected_latest_generation or (latest.exists() and actual is None):
                 raise RuntimeError("Training run changed since initialization; reopen its checkpoint.")
-            return self._run(additional_iterations=additional_iterations, cancel_token=cancel_token,
-                             progress_callback=progress_callback)
+            try:
+                return self._run(additional_iterations=additional_iterations, cancel_token=cancel_token,
+                                 progress_callback=progress_callback)
+            except BaseException:
+                self._failed = True
+                raise
 
     def _run(
         self,
@@ -400,7 +463,10 @@ class SelfPlayTrainer:
 
         psutil.cpu_percent(interval=None)
         if not latest_path.exists():
-            self._save_generation(best=not best_path.exists(), initial=True)
+            if not any(self.output_dir.glob("*.pt")) and not any(self.output_dir.glob("replay_*.npz")):
+                marker = self.output_dir / "retention_managed.json"
+                marker.write_text(json.dumps({"format": 1, "created_by": "neural-training-overhaul"}), encoding="utf-8")
+            self._save_generation(best=not best_path.exists() and self.config.eval_interval > 0, initial=True)
 
         for _ in range(target_iters):
             if cancel_token is not None and cancel_token.is_cancelled:
@@ -412,7 +478,19 @@ class SelfPlayTrainer:
             iter_seed = self.config.seed + next_iter * 100_003
 
             # 1. Self-play game generation
-            if self.config.self_play_workers > 1 and self.device.type == "cpu":
+            if self.config.opponent_pool is not None:
+                from detour.neural.mixed import generate_mixed_games
+                samples, sp_stats = generate_mixed_games(
+                    self.model, self.game_config, pool=self.config.opponent_pool,
+                    num_games=self.config.games_per_iteration, simulations=self.config.mcts_simulations,
+                    seed=iter_seed, device=self.device, depth=self.config.mixed_depth,
+                    max_nodes=self.config.mixed_opponent_nodes, opening_plies=self.config.mixed_opening_plies,
+                    c_puct=self.config.c_puct, dirichlet_alpha=self.config.dirichlet_alpha,
+                    dirichlet_epsilon=self.config.dirichlet_epsilon, temp_threshold_ply=self.config.temp_threshold_ply,
+                    tactical_search=self.config.tactical_search, root_noise_mode=self.config.root_noise_mode,
+                    cancel_token=cancel_token, expected_fingerprints=self.config.opponent_fingerprints,
+                )
+            elif self.config.self_play_workers > 1 and self.device.type == "cpu":
                 samples, sp_stats = generate_self_play_games_mp(
                     self.model,
                     self.game_config,
@@ -425,6 +503,8 @@ class SelfPlayTrainer:
                     temp_threshold_ply=self.config.temp_threshold_ply,
                     seed=iter_seed,
                     cancel_token=cancel_token,
+                    tactical_search=self.config.tactical_search,
+                    root_noise_mode=self.config.root_noise_mode,
                 )
             else:
                 samples, sp_stats = generate_self_play_games_batched(
@@ -440,6 +520,8 @@ class SelfPlayTrainer:
                     device=self.device,
                     seed=iter_seed,
                     cancel_token=cancel_token,
+                    tactical_search=self.config.tactical_search,
+                    root_noise_mode=self.config.root_noise_mode,
                 )
 
             if sp_stats.cancelled or (cancel_token is not None and cancel_token.is_cancelled):
@@ -509,6 +591,9 @@ class SelfPlayTrainer:
                 "cpu_percent": round(psutil.cpu_percent(interval=None), 1),
                 "ram_percent": round(psutil.virtual_memory().percent, 1),
                 "gpu_mem_mb": gpu_mb,
+                "generation_method": "mixed" if self.config.opponent_pool else "self_play",
+                "generation_provenance": sp_stats.provenance,
+                "movement_target_mass": float(np.mean([sample[1][:8].sum() for sample in samples])),
                 "eval_opponent": self.config.eval_opponent,
                 "eval_win_rate": round(eval_metrics["eval_win_rate"], 4)
                 if "eval_win_rate" in eval_metrics
@@ -524,11 +609,12 @@ class SelfPlayTrainer:
 
             # Update score metadata before publishing any copy of this generation.
             eval_score = eval_metrics.get("eval_score_rate")
-            is_best = eval_score is not None and eval_score >= self.best_eval_win_rate
+            is_best = eval_score is not None and eval_score > self.best_eval_win_rate
             if is_best:
                 self.best_eval_win_rate = eval_score
-            self._save_generation(best=is_best or (self.iteration == 1 and not eval_metrics))
-            metrics_path.write_text(
+            self._save_generation(best=is_best or (self.config.eval_interval > 0 and self.iteration == 1 and not eval_metrics))
+            temporary_metrics = metrics_path.with_suffix('.json.tmp')
+            temporary_metrics.write_text(
                 json.dumps(
                     {
                         "config": self.config.to_dict(),
@@ -538,6 +624,7 @@ class SelfPlayTrainer:
                 ),
                 encoding="utf-8",
             )
+            temporary_metrics.replace(metrics_path)
 
             logger.info(
                 "Iter %d | games=%d (tot=%d) | p_loss=%.4f v_loss=%.4f | eval_wr=%s | %.1f samp/s (%s)",
