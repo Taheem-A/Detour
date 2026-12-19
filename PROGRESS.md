@@ -117,3 +117,8 @@ The original implementation recommended the following research workflows. For cu
 - All supplied defects reproduced before changes, with permanent regressions. Additional confirmed findings in `DEFECTS.md`.
 - CUDA bounded 7x7 validation complete (two iterations with stop/resume, plus final-code 48-simulation pilot); algorithmic 60-game and checkpoint comparisons exported.
 - Initial 20-generation soak and any overnight run require an explicit launch decision. Native GUI, full replay occupancy, FP16-only hardware and power-loss behavior remain unverified.
+
+## Movement v2 — J0
+
+- Baseline verified at `e5b6910cb26f3ea5d84901ccf830a8965b24a7c9` on a clean checkout. Historical pilot is present in the original repository and isolated from the feature checkout.
+- Specification and compatibility decisions recorded in [MOVEMENT_V2.md](MOVEMENT_V2.md).
