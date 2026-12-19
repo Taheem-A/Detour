@@ -16,6 +16,10 @@ from detour.engine.types import (
     Action,
     ActionType,
     Direction,
+    CARDINAL_DIRECTIONS,
+    DIRECTION_BY_DELTA,
+    MOVEMENT_RULESET_VERSION,
+    ACTION_SCHEMA_VERSION,
     GameConfig,
     Outcome,
     TerminalReason,
@@ -68,7 +72,7 @@ class BoardGeometry:
         self.h_coords: tuple[tuple[int, int], ...] = tuple(h_coords)
 
         # Deterministic 64-bit Zobrist tables (process-independent)
-        rng = random.Random(0xDE700501 ^ (n * 0x9E3779B1))
+        rng = random.Random(0xDE700501 ^ (n * 0x9E3779B1) ^ (MOVEMENT_RULESET_VERSION << 32) ^ ACTION_SCHEMA_VERSION)
         self.z_p0: tuple[int, ...] = tuple(rng.getrandbits(64) for _ in range(self.num_cells))
         self.z_p1: tuple[int, ...] = tuple(rng.getrandbits(64) for _ in range(self.num_cells))
         self.z_h: tuple[int, ...] = tuple(rng.getrandbits(64) for _ in range(self.num_h_walls))
@@ -567,26 +571,28 @@ class GameState:
         r, c = self.positions[player]
         goal_mask = geom.row_0_mask if player == 0 else geom.row_last_mask
         h_open_down, v_open_right = self._open_masks()
-        blocked = 0
         if respect_opponent:
-            orow, ocol = self.positions[1 - player]
-            blocked = 1 << (orow * n + ocol)
+            path = self.shortest_path(player, respect_opponent=True)
+            return None if path is None else len(path) - 1
         return self._bitboard_shortest_distance(
-            r * n + c, goal_mask, h_open_down, v_open_right, blocked
+            r * n + c, goal_mask, h_open_down, v_open_right
         )
 
     def shortest_path(
         self, player: int, *, respect_opponent: bool = False
     ) -> list[tuple[int, int]] | None:
-        """Reconstruct a deterministic shortest path [(r, c), ...] to player's goal row."""
+        """Reconstruct a shortest path to the goal row.
+
+        With respect_opponent, each edge is one movement turn using a stationary
+        opponent, possibly a jump or diagonal. Otherwise edges are structural.
+        """
         n = self.config.board_size
         start = self.positions[player]
         goal_row = self.config.goal_row(player)
         if start[0] == goal_row:
             return [start]
 
-        opp = self.positions[1 - player] if respect_opponent else None
-        h_open_down, v_open_right = self._open_masks()
+        opponent = self.positions[1 - player]
         parents: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
         q: deque[tuple[int, int]] = deque([start])
 
@@ -600,22 +606,13 @@ class GameState:
         goal_hit: tuple[int, int] | None = None
         while q:
             r, c = q.popleft()
-            cell = r * n + c
-            for dr, dc in dirs:
-                nr, nc = r + dr, c + dc
-                if not (0 <= nr < n and 0 <= nc < n):
-                    continue
-                if opp is not None and (nr, nc) == opp:
-                    continue
-                if dr == 1 and not ((h_open_down >> cell) & 1):
-                    continue
-                if dr == -1 and not ((h_open_down >> (cell - n)) & 1):
-                    continue
-                if dc == 1 and not ((v_open_right >> cell) & 1):
-                    continue
-                if dc == -1 and not ((v_open_right >> (cell - 1)) & 1):
-                    continue
-                nxt = (nr, nc)
+            if respect_opponent:
+                neighbors = self._movement_destinations((r, c), opponent).values()
+            else:
+                neighbors = ((r + dr, c + dc) for dr, dc in dirs
+                             if not self.is_edge_blocked(r, c, r + dr, c + dc))
+            for nxt in neighbors:
+                nr, nc = nxt
                 if nxt in parents:
                     continue
                 parents[nxt] = (r, c)
@@ -675,45 +672,53 @@ class GameState:
     # Legal Action Generation & Validation
     # ------------------------------------------------------------------
 
+    def _movement_destinations(
+        self, start: tuple[int, int], opponent: tuple[int, int]
+    ) -> dict[Direction, tuple[int, int]]:
+        """Resolve movement edges for any hypothetical pawn square."""
+        r, c = start
+        destinations = {}
+        for direction in CARDINAL_DIRECTIONS:
+            dr, dc = direction.delta
+            adjacent = (r + dr, c + dc)
+            if self.is_edge_blocked(*start, *adjacent):
+                continue
+            if adjacent != opponent:
+                destinations[direction] = adjacent
+                continue
+            straight = (r + 2 * dr, c + 2 * dc)
+            if not self.is_edge_blocked(*opponent, *straight):
+                destinations[direction] = straight
+                continue
+            # Straight landing is blocked by a wall or the boundary.
+            for sr, sc in ((dc, -dr), (-dc, dr)):
+                landing = (opponent[0] + sr, opponent[1] + sc)
+                if not self.is_edge_blocked(*opponent, *landing):
+                    diagonal = DIRECTION_BY_DELTA[(dr + sr, dc + sc)]
+                    destinations[diagonal] = landing
+        return destinations
+
+    def movement_destinations(self, player: int | None = None) -> dict[Action, tuple[int, int]]:
+        """Return legal movement actions and their actual landing squares."""
+        if player is None:
+            if self.is_terminal:
+                return {}
+            player = self.current_player
+        destinations = self._movement_destinations(self.positions[player], self.positions[1 - player])
+        return {self.codec.decode(int(d)): destinations[d] for d in sorted(destinations)}
+
+    def resolve_movement(self, action: Action, player: int | None = None) -> tuple[int, int] | None:
+        """Resolve a movement action, returning None when no such movement is legal."""
+        if action.kind is not ActionType.MOVE:
+            return None
+        return self.movement_destinations(player).get(action)
+
     def legal_pawn_moves(self, player: int | None = None) -> list[Action]:
         """Return legal pawn moves for player (defaults to current_player)."""
-        if player is None:
-            if self.outcome.is_terminal:
-                return []
-            player = self.current_player
-        n = self.config.board_size
-        r, c = self.positions[player]
-        opp_r, opp_c = self.positions[1 - player]
-        cell = r * n + c
-        h_open_down, v_open_right = self._open_masks()
-        moves: list[Action] = []
-        codec = self._geom.codec
-
-        if r > 0 and ((h_open_down >> (cell - n)) & 1) and (r - 1 != opp_r or c != opp_c):
-            moves.append(codec.decode(0))  # UP
-        if r + 1 < n and ((h_open_down >> cell) & 1) and (r + 1 != opp_r or c != opp_c):
-            moves.append(codec.decode(1))  # DOWN
-        if c > 0 and ((v_open_right >> (cell - 1)) & 1) and (r != opp_r or c - 1 != opp_c):
-            moves.append(codec.decode(2))  # LEFT
-        if c + 1 < n and ((v_open_right >> cell) & 1) and (r != opp_r or c + 1 != opp_c):
-            moves.append(codec.decode(3))  # RIGHT
-        return moves
+        return list(self.movement_destinations(player))
 
     def _has_any_legal_pawn_move(self, player: int) -> bool:
-        n = self.config.board_size
-        r, c = self.positions[player]
-        opp_r, opp_c = self.positions[1 - player]
-        cell = r * n + c
-        h_open_down, v_open_right = self._open_masks()
-        if r > 0 and ((h_open_down >> (cell - n)) & 1) and (r - 1 != opp_r or c != opp_c):
-            return True
-        if r + 1 < n and ((h_open_down >> cell) & 1) and (r + 1 != opp_r or c != opp_c):
-            return True
-        if c > 0 and ((v_open_right >> (cell - 1)) & 1) and (r != opp_r or c - 1 != opp_c):
-            return True
-        if c + 1 < n and ((v_open_right >> cell) & 1) and (r != opp_r or c + 1 != opp_c):
-            return True
-        return False
+        return bool(self._movement_destinations(self.positions[player], self.positions[1 - player]))
 
     def _has_any_legal_action_for(self, player: int) -> bool:
         """Fast check whether player has at least one legal move or wall placement."""
@@ -794,16 +799,8 @@ class GameState:
         r, c = self.positions[p]
 
         if action.kind is ActionType.MOVE:
-            if action.direction is None:
-                return False, "Move action has no direction."
-            dr, dc = action.direction.delta
-            nr, nc = r + dr, c + dc
-            if not (0 <= nr < n and 0 <= nc < n):
-                return False, "Move goes outside the board."
-            if (nr, nc) == self.positions[1 - p]:
-                return False, "Destination square is occupied by opponent."
-            if self.is_edge_blocked(r, c, nr, nc):
-                return False, "Move is blocked by a wall."
+            if self.resolve_movement(action) is None:
+                return False, "Illegal movement: blocked edge, boundary, or unavailable jump/diagonal."
             return True, "Legal move."
 
         if self.walls_remaining[p] <= 0:
@@ -872,20 +869,10 @@ class GameState:
         n = self.config.board_size
         geom = self._geom
         p = self.current_player
-        r, c = self.positions[p]
-        opp_r, opp_c = self.positions[1 - p]
-        cell = r * n + c
         h_open_base, v_open_base = self._open_masks()
-
-        indices: list[int] = []
-        if r > 0 and ((h_open_base >> (cell - n)) & 1) and (r - 1 != opp_r or c != opp_c):
-            indices.append(0)
-        if r + 1 < n and ((h_open_base >> cell) & 1) and (r + 1 != opp_r or c != opp_c):
-            indices.append(1)
-        if c > 0 and ((v_open_base >> (cell - 1)) & 1) and (r != opp_r or c - 1 != opp_c):
-            indices.append(2)
-        if c + 1 < n and ((v_open_base >> cell) & 1) and (r != opp_r or c + 1 != opp_c):
-            indices.append(3)
+        indices = [int(direction) for direction in sorted(
+            self._movement_destinations(self.positions[p], self.positions[1 - p])
+        )]
 
         if self.walls_remaining[p] > 0:
             _, p0_h, p0_v = self._bitboard_shortest_path_edge_masks(0)
@@ -983,10 +970,11 @@ class GameState:
         board_hash = self.zobrist_board_hash ^ geom.z_side
 
         if action.kind is ActionType.MOVE:
-            assert action.direction is not None
-            dr, dc = action.direction.delta
+            landing = self.resolve_movement(action)
+            if landing is None:
+                raise ValueError(f"Illegal movement {action.to_notation()}")
             old_r, old_c = self.positions[p]
-            new_r, new_c = old_r + dr, old_c + dc
+            new_r, new_c = landing
             old_cell = old_r * n + old_c
             new_cell = new_r * n + new_c
             if p == 0:

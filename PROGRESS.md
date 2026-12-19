@@ -122,3 +122,8 @@ The original implementation recommended the following research workflows. For cu
 
 - Baseline verified at `e5b6910cb26f3ea5d84901ccf830a8965b24a7c9` on a clean checkout. Historical pilot is present in the original repository and isolated from the feature checkout.
 - Specification and compatibility decisions recorded in [MOVEMENT_V2.md](MOVEMENT_V2.md).
+
+## Movement v2 — J1
+
+- Implemented eight movement indices, shared landing resolution, terminal handling, tactical BFS and versioned identity, Zobrist salt, symmetry keys and replay configuration.
+- Engine/symmetry/targeted movement tests: **42 passed in 1.13 s**. The former three-sided trap and no-jump boundary tests explicitly verify the newly legal diagonal escape; the 2×2 immobilization regression remains.

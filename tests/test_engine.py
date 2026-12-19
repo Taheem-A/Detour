@@ -143,7 +143,7 @@ class TestActionCodec:
     @pytest.mark.parametrize("n", [2, 3, 4, 5, 7, 9])
     def test_bijective_encode_decode(self, n: int) -> None:
         codec = get_action_codec(n)
-        expected_size = 4 + 2 * n * (n - 1)
+        expected_size = 8 + 2 * n * (n - 1)
         assert codec.action_space_size == expected_size
         seen = set()
         for idx in range(expected_size):
@@ -157,9 +157,9 @@ class TestActionCodec:
 
 
 class TestMovementAndWallLegality:
-    def test_movement_bounds_occupancy_and_no_jumping(self) -> None:
+    def test_movement_bounds_occupancy_and_boundary_fallback(self) -> None:
         cfg = GameConfig(board_size=3, walls_per_player=2, max_plies=30)
-        # Place P0 at (1, 1) and P1 right above at (0, 1) -> P0 cannot move UP onto P1 or jump over P1
+        # Place P0 at (1, 1) and P1 right above at (0, 1) -> straight jump beyond boundary is impossible
         state = GameState.custom(
             config=cfg,
             p0_pos=(1, 1),
@@ -169,11 +169,12 @@ class TestMovementAndWallLegality:
         )
         ok, reason = state.check_action_legality(Action.move(Direction.UP))
         assert not ok
-        assert "occupied" in reason.lower()
+        assert Action.move(Direction.UP_LEFT) in state.legal_pawn_moves()
+        assert Action.move(Direction.UP_RIGHT) in state.legal_pawn_moves()
         assert Action.move(Direction.DOWN) in state.legal_pawn_moves()
         assert Action.move(Direction.LEFT) in state.legal_pawn_moves()
         assert Action.move(Direction.RIGHT) in state.legal_pawn_moves()
-        assert len(state.legal_pawn_moves()) == 3
+        assert len(state.legal_pawn_moves()) == 5
 
         # Move to corner and check boundary checks
         s2 = GameState.custom(cfg, (2, 0), (0, 2), (0, 0), current_player=0)
@@ -277,8 +278,8 @@ class TestTerminalStatesAndEdgeCases:
         assert s.terminal_value_for(1) == 0.0
         assert s.legal_actions() == ()
 
-    def test_no_legal_actions_immobilization_loss(self) -> None:
-        """P0 enclosed on 3 sides by walls, P1 blocking the 4th side, P0 has 0 walls -> P0 loses."""
+    def test_boundary_diagonal_prevents_former_immobilization_loss(self) -> None:
+        """Retain the former trap position: boundary fallback now provides an escape."""
         cfg = GameConfig(board_size=3, walls_per_player=2, max_plies=50)
         # Enclose (1, 1) on DOWN, LEFT, RIGHT; leave UP open to (0, 1)
         # H(1, 1) blocks (1,1)<->(2,1)
@@ -299,11 +300,11 @@ class TestTerminalStatesAndEdgeCases:
         )
         assert s.outcome is Outcome.ONGOING
         # P1 steps onto (0, 1): P0 still has structural path (1,1)->(0,1), P1 has path (0,1)->(0,0)->(1,0)->(2,0)
-        # Yet P0 has 0 pawn moves and 0 walls -> NO_LEGAL_ACTIONS -> P1 wins!
+        # Boundary fallback lets P0 reach the goal via either open side.
         s_trapped = s.apply_action(Action.move(Direction.RIGHT))
-        assert s_trapped.outcome is Outcome.WIN_P1
-        assert s_trapped.terminal_reason is TerminalReason.NO_LEGAL_ACTIONS
-        assert s_trapped.legal_actions() == ()
+        assert s_trapped.outcome is Outcome.ONGOING
+        assert set(s_trapped.legal_actions()) == {Action.move(Direction.UP_LEFT), Action.move(Direction.UP_RIGHT)}
+        assert s_trapped.apply_action(Action.move(Direction.UP_LEFT)).winner == 0
 
     def test_2x2_corridor_deadlock_resolved_cleanly(self) -> None:
         """On 2x2 with vertical wall separating col 0 and col 1, P0(1,0) & P1(0,0) with 0 walls."""

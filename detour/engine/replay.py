@@ -128,7 +128,7 @@ class ReplayRecord:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "format_version": 1,
+            "format_version": 2,
             "config": self.config.to_dict(),
             "player_names": [self.player_names[0], self.player_names[1]],
             "initial_state": self.initial_state_dict,
@@ -142,8 +142,8 @@ class ReplayRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ReplayRecord:
-        if data.get("format_version", 1) != 1:
-            raise ValueError("Unsupported replay format version.")
+        if data.get("format_version") != 2:
+            raise ValueError("Incompatible replay format: movement v2 requires format 2; open legacy replays using the original checkout.")
         cfg = GameConfig.from_dict(data["config"])
         names_raw = data.get("player_names", ["Player 0", "Player 1"])
         names = (str(names_raw[0]), str(names_raw[1]))

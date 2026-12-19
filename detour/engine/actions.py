@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from detour.engine.types import Action, ActionType, Direction
+from detour.engine.types import Action, ActionType, Direction, MOVE_ACTION_COUNT
 
 
 class ActionCodec:
     """Bijective mapping between Action objects and dense integer indices [0, A - 1].
 
     Layout for board size N:
-      0..3:                          MOVE (UP, DOWN, LEFT, RIGHT)
-      4 .. 4 + (N-1)*N - 1:          WALL_H(r, c) -> 4 + r * N + c
-      4 + (N-1)*N .. 4 + 2*(N-1)*N - 1: WALL_V(r, c) -> 4 + (N-1)*N + r * (N-1) + c
+      0..7:                          MOVE (U, D, L, R, UL, UR, DL, DR)
+      8 .. 8 + (N-1)*N - 1:          WALL_H(r, c) -> 8 + r * N + c
+      8 + (N-1)*N .. 8 + 2*(N-1)*N - 1: WALL_V(r, c) -> 8 + (N-1)*N + r * (N-1) + c
     """
 
     def __init__(self, board_size: int) -> None:
@@ -22,17 +22,12 @@ class ActionCodec:
         self.board_size = board_size
         self.num_h_walls = (board_size - 1) * board_size
         self.num_v_walls = board_size * (board_size - 1)
-        self.h_offset = 4
-        self.v_offset = 4 + self.num_h_walls
-        self.action_space_size = 4 + self.num_h_walls + self.num_v_walls
+        self.h_offset = MOVE_ACTION_COUNT
+        self.v_offset = MOVE_ACTION_COUNT + self.num_h_walls
+        self.action_space_size = MOVE_ACTION_COUNT + self.num_h_walls + self.num_v_walls
 
         # Pre-allocate every Action object for O(1) decode with zero allocations
-        actions: list[Action] = [
-            Action.move(Direction.UP),
-            Action.move(Direction.DOWN),
-            Action.move(Direction.LEFT),
-            Action.move(Direction.RIGHT),
-        ]
+        actions = [Action.move(direction) for direction in Direction]
         for r in range(board_size - 1):
             for c in range(board_size):
                 actions.append(Action.wall_h(r, c))
