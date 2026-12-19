@@ -14,6 +14,8 @@ Detour supports ordinary orthogonal steps, straight jumps over an adjacent oppon
 
 The extended experiment exposed opening wall-only policy collapse and poor play against competent references. The new neural research pipeline supports expert datasets, supervised initialization, mixed-opponent training, paired-opening gauntlets, tactical competency, explicit champion selection and safe retention previews. The pilot improved movement and tactics but did not establish strength against V1 or V2. See [the overhaul report](docs/NEURAL_TRAINING_OVERHAUL.md) and [training commands](docs/TRAINING.md).
 
+Opt-in expert-anchored RL adds persistent split-verified expert replay, configurable source sampling and learning rates, continuous policy/value diagnostics, and strategic selection against the original expert baseline. See [the expert-anchored RL report](docs/EXPERT_ANCHORED_RL.md) for the controlled experiments, limitations and reproduction commands.
+
 ## Independent pre-training audit (historical no-jump)
 
 The baseline and audit branch are described in [AUDIT.md](AUDIT.md). See [DEFECTS.md](DEFECTS.md) for the confirmed defects and [VALIDATION.md](VALIDATION.md) for independent checks. Measured benchmark and CUDA training results are in [BENCHMARKS.md](BENCHMARKS.md), with a conditional sustained-training recommendation in [TRAINING_READINESS.md](TRAINING_READINESS.md).
