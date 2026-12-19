@@ -23,7 +23,7 @@ The no-wall horizon-draw optimization is sound using ceil(row distance / 2) beca
 
 - Native Windows SDL (`windows` driver, pygame-ce 2.5.8) rendered the existing desktop, processed an ordinary move followed by a two-square winning jump, saved/reopened the replay, and processed a winning conditional diagonal in Analyze. Event-driven interactions and visual screenshots are retained in `audit_results/movement_v2_desktop_*.png`. Headless SDL regressions also exercise the GUI modes, worker cancellation, analysis, benchmarks and training.
 - Actual CUDA BF16 on Windows 11, Intel Core Ultra 9 275HX (24 threads), NVIDIA RTX 5070 Ti Laptop GPU, 31.43 GiB RAM. Two generations, separate checkpoint reload and resume, independent sample/trajectory checks and trained checkpoint gameplay succeeded. See [BENCHMARKS.md](BENCHMARKS.md).
-- The actual historical 20-generation no-jump pilot's `latest.pt` and `replay_buffer.npz` were opened only for compatibility inspection and both raised actionable incompatibility errors. Its 45 files were hashed before installing the movement branch. Old proof tables remain physically present and quarantined.
+- The actual historical 20-generation no-jump pilot's `latest.pt` and `replay_buffer.npz` were opened only for compatibility inspection and both raised actionable incompatibility errors. All 45 files had identical SHA-256 hashes before and after installing the movement branch in the original local checkout. The new smoke directory was copied byte-for-byte into that checkout and loaded successfully on CUDA with its generation-matched 1,149-sample replay and 92-action policy. Old proof tables remain physically present and quarantined.
 
 ---
 
