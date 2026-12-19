@@ -15,7 +15,7 @@ from detour.agents.base import (
     SearchBudget,
 )
 from detour.agents.v1_heuristic import HeuristicEvaluator
-from detour.engine import Action, ActionType, Direction, GameState, Outcome
+from detour.engine import Action, ActionType, GameState, Outcome
 
 
 class _MCTSNode:
@@ -115,17 +115,9 @@ class MCTSAgent(Agent):
             if path is None:
                 path = state.shortest_path(p, respect_opponent=False)
             if path is not None and len(path) >= 2:
-                dr = path[1][0] - path[0][0]
-                dc = path[1][1] - path[0][1]
-                dir_map = {
-                    (-1, 0): Direction.UP,
-                    (1, 0): Direction.DOWN,
-                    (0, -1): Direction.LEFT,
-                    (0, 1): Direction.RIGHT,
-                }
-                cand = Action.move(dir_map[(dr, dc)])
-                if state.is_legal_action(cand):
-                    return cand
+                for action, landing in state.movement_destinations().items():
+                    if landing == path[1]:
+                        return action
 
         # Exploration step: occasionally place a wall on opponent's shortest path
         p = state.current_player

@@ -1,5 +1,41 @@
 # Independent benchmarks and profiling
 
+## Movement v2 functional tournament
+
+7x7, 8 walls/player, 100-ply limit, movement ruleset 2, action schema 2, seed 20261220, two games per unordered pair with alternating sides. Shared configured ceilings were 0.12 s/move, depth 2, 12 simulations; V4 and V5 used the fresh generation-2 checkpoint. All 30 games (1,025 plies; 26 decisive games and 4 draws) completed through the authoritative legality checks in 26.1724 s. Raw JSON and CSVs: `audit_results/movement_v2_tournament*`.
+
+| Agent | W-D-L (10 games) | Actual ms/move | Total nodes | Total sims | Nodes/s | Sims/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| V0 Random | 0-2-8 | 0.032 | 224 | 0 | 30,929.4 | 0 |
+| V1 Heuristic | 9-0-1 | 8.778 | 6,144 | 0 | 7,864.7 | 0 |
+| V2 Minimax | 9-0-1 | 15.156 | 26,278 | 0 | 19,264.4 | 0 |
+| V3 MCTS | 4-0-6 | 9.850 | 7,625 | 1,656 | 5,451.3 | 1,183.9 |
+| V4 Neural MCTS | 1-3-6 | 74.338 | 77,908 | 3,000 | 4,175.4 | 160.8 |
+| V5 Hybrid | 3-3-4 | 13.391 | 84,488 | 2,424 | 27,551.4 | 790.5 |
+
+End-of-run resource sample: 1,294.71 MiB process RSS, 9.3% system CPU, 47.4% system RAM, 32 MiB Torch GPU allocation. The first V4 match alone took 15.96 s; subsequent neural matches were substantially faster. Time ceilings are best-effort and cold-start latency affects aggregate figures. Work units differ between engines, so use the measured expenditure columns together. This is a small functional trial. Relative ratings in this report concern movement v2 only; the historical no-jump ratings below describe a different game.
+
+### Fresh CUDA smoke and resumed checkpoint
+
+7x7, 8 walls/player, horizon 200, compact 4x64, CUDA BF16, 48 simulations, 8 games per generation, 1 worker, 8 concurrent games, replay capacity 30,000, batch 128, 30 updates per generation. Seed 20261219. See the reproducible `python -m audit_results.movement_v2_cuda_smoke` and raw `audit_results/movement_v2_cuda.json`.
+
+| Generation | Games | Samples (cumulative) | Policy loss | Value loss | Total loss | Self-play s | Train s | Samples/s | Iteration s* |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 8 | 580 | 1.82859 | 0.28390 | 2.11249 | 40.558 | 1.617 | 14.3 | 51.463 |
+| 2, resumed | 8 | 1,149 | 1.84889 | 0.18516 | 2.03404 | 21.483 | 0.208 | 26.5 | 28.130 |
+
+*Iteration timing includes self-play, optimization and evaluation, with checkpoint I/O following the measurement. Whole validation (including analysis and separate trained game) elapsed 83.993 s.
+
+All 39 neural parameter tensors changed during each generation; 60 optimizer updates ran. The generation-matched replay had 1,149 finite, normalized policies with zero illegal mass and valid values (-1:570, +1:579). All masks were independently cross-checked after decoding the planes. The 1,133 intermediate transitions matched positive-policy independent successors; 16 final positions had a positive-policy terminal successor matching the target (the final selected action is absent from the buffer format). There were 25 positive straight-jump and 11 positive conditional-diagonal target entries. The new checkpoint loaded and defeated a random opponent in a separate 39-ply game, using 20 V4 decisions.
+
+40 resource observations at ~2 s intervals: average/peak CPU 11.28%/21.5%, GPU utilization 14.22%/33%, GPU temperature 50.85/55 C, GPU board power 26.8/40.97 W; peak whole-GPU usage 834 MiB and process RSS 2,413.09 MiB. Torch peak allocated/reserved GPU memory was 89.58/112 MiB. These are short-run observations. The sampled utilization and polling interval do not establish sustained thermal behaviour.
+
+The local checkpoint directory is `checkpoints/movement_v2_smoke_20261218_222443` (generation 2, including the matching replay snapshot). The old no-jump pilot remains incompatible with movement v2.
+
+---
+
+## Previous no-jump benchmark record (historical)
+
 Target hardware verified in [VALIDATION.md](VALIDATION.md). All figures below were measured during this audit. Raw output is retained in `audit_results/`. The original implementation's measurements are historical and are not used as audit measurements.
 
 ## Algorithmic baseline — 5×5

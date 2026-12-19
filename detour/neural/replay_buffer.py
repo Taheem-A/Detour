@@ -6,7 +6,8 @@ from pathlib import Path
 import json
 import numpy as np
 
-from detour.engine import ALL_SYMMETRIES
+from detour.engine import ALL_SYMMETRIES, get_action_codec
+from detour.engine.types import MOVEMENT_RULESET_VERSION, ACTION_SCHEMA_VERSION, require_movement_v2
 from detour.neural.encoding import NUM_INPUT_CHANNELS, transform_training_sample
 
 
@@ -24,7 +25,7 @@ class ReplayBuffer:
             raise ValueError(f"capacity must be >= 1, got {capacity}")
         self.capacity = capacity
         self.board_size = board_size
-        self.action_space_size = 4 + 2 * board_size * (board_size - 1)
+        self.action_space_size = get_action_codec(board_size).action_space_size
         self._rng = np.random.default_rng(seed)
 
         self._planes = np.zeros(
@@ -106,6 +107,8 @@ class ReplayBuffer:
         np.savez_compressed(
             temporary,
             generation=np.str_(generation),
+            movement_ruleset_version=np.int32(MOVEMENT_RULESET_VERSION),
+            action_schema_version=np.int32(ACTION_SCHEMA_VERSION),
             rng_state=np.str_(json.dumps(self._rng.bit_generator.state)),
             board_size=np.int32(self.board_size),
             capacity=np.int32(self.capacity),
@@ -125,6 +128,7 @@ class ReplayBuffer:
         seed: int = 42, expected_generation: str | None = None,
     ) -> ReplayBuffer:
         with np.load(Path(path), allow_pickle=False) as data:
+            require_movement_v2({k: int(data[k]) for k in ("movement_ruleset_version", "action_schema_version") if k in data}, "replay buffer")
             if expected_generation is not None and (
                 "generation" not in data or str(data["generation"]) != expected_generation
             ):
@@ -143,6 +147,11 @@ class ReplayBuffer:
             if (planes.shape[1:] != buf._planes.shape[1:] or policies.shape[1:] != buf._policies.shape[1:]
                     or masks.shape[1:] != buf._masks.shape[1:] or values.ndim != 1):
                 raise ValueError("Replay buffer arrays do not match board dimensions.")
+            if (not np.isfinite(planes).all() or not np.isfinite(policies).all()
+                    or not np.isfinite(values).all() or (np.abs(values) > 1).any()
+                    or (policies < 0).any() or not np.allclose(policies.sum(axis=1), 1, atol=1e-5)
+                    or np.any(policies[~masks.astype(bool)] != 0)):
+                raise ValueError("Invalid replay buffer training samples.")
             if cap == stored_cap:
                 # Preserve physical order as well as cursor for reproducible sampling.
                 buf._planes[:size] = planes

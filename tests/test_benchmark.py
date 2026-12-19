@@ -121,3 +121,9 @@ def test_profiler_engine_and_hardware_snapshot() -> None:
     snap = collect_hardware_snapshot()
     assert snap["cpu_logical_cores"] >= 1
     assert snap["ram_total_gb"] > 0
+
+def test_unversioned_benchmark_is_incompatible(tmp_path):
+    path = tmp_path / "legacy.json"
+    path.write_text('{"game_config": {"board_size": 7}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Incompatible benchmark report"):
+        load_benchmark_json(path)

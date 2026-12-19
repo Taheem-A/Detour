@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from detour.engine import GameConfig
+from detour.engine.types import MOVEMENT_RULESET_VERSION, ACTION_SCHEMA_VERSION, require_movement_v2
 from detour.neural.network import NetworkConfig
 
 
@@ -44,12 +45,19 @@ class TrainingConfig:
     device: str = "auto"
     seed: int = 42
     run_name: str = "detour_run"
+    movement_ruleset_version: int = MOVEMENT_RULESET_VERSION
+    action_schema_version: int = ACTION_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        require_movement_v2(self.to_dict(), "training configuration")
 
     def make_game_config(self) -> GameConfig:
         return GameConfig(
             board_size=self.board_size,
             walls_per_player=self.walls_per_player,
             max_plies=self.max_plies,
+            movement_ruleset_version=self.movement_ruleset_version,
+            action_schema_version=self.action_schema_version,
         )
 
     def make_network_config(self) -> NetworkConfig:
@@ -62,6 +70,7 @@ class TrainingConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TrainingConfig:
+        require_movement_v2(data, "training configuration")
         valid = {f.name for f in cls.__dataclass_fields__.values()}
         return cls(**{k: v for k, v in data.items() if k in valid})
 

@@ -7,27 +7,46 @@ from enum import Enum, IntEnum
 from typing import Any
 
 
+MOVEMENT_RULESET_VERSION = 2
+ACTION_SCHEMA_VERSION = 2
+MOVE_ACTION_COUNT = 8
+
+
+def require_movement_v2(data: dict[str, Any], artifact: str) -> None:
+    """Reject artifacts whose movement semantics or policy indices are incompatible."""
+    if (data.get("movement_ruleset_version"), data.get("action_schema_version")) != (
+        MOVEMENT_RULESET_VERSION, ACTION_SCHEMA_VERSION
+    ):
+        raise ValueError(
+            f"Incompatible {artifact}: movement ruleset and action schema v2 are required. "
+            "Use the original no-jump checkout to open legacy artifacts or create a fresh v2 artifact."
+        )
+
+
 class Direction(IntEnum):
-    """Orthogonal pawn movement directions matching canonical action indices 0..3."""
+    """Movement directions matching canonical action indices 0..7."""
 
     UP = 0
     DOWN = 1
     LEFT = 2
     RIGHT = 3
+    UP_LEFT = 4
+    UP_RIGHT = 5
+    DOWN_LEFT = 6
+    DOWN_RIGHT = 7
 
     @property
     def delta(self) -> tuple[int, int]:
-        if self is Direction.UP:
-            return (-1, 0)
-        if self is Direction.DOWN:
-            return (1, 0)
-        if self is Direction.LEFT:
-            return (0, -1)
-        return (0, 1)
+        return ((-1, 0), (1, 0), (0, -1), (0, 1),
+                (-1, -1), (-1, 1), (1, -1), (1, 1))[int(self)]
 
     @property
     def symbol(self) -> str:
-        return ("U", "D", "L", "R")[int(self)]
+        return ("U", "D", "L", "R", "UL", "UR", "DL", "DR")[int(self)]
+
+
+CARDINAL_DIRECTIONS = (Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT)
+DIRECTION_BY_DELTA = {direction.delta: direction for direction in Direction}
 
 
 class ActionType(Enum):
@@ -76,8 +95,11 @@ class GameConfig:
     walls_per_player: int = 8
     max_plies: int = 200
     starting_player: int = 0
+    movement_ruleset_version: int = MOVEMENT_RULESET_VERSION
+    action_schema_version: int = ACTION_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        require_movement_v2(self.to_dict(), "game configuration")
         if self.board_size < 2:
             raise ValueError(f"board_size must be >= 2, got {self.board_size}")
         if self.walls_per_player < 0:
@@ -94,7 +116,7 @@ class GameConfig:
     @property
     def action_space_size(self) -> int:
         n = self.board_size
-        return 4 + 2 * n * (n - 1)
+        return MOVE_ACTION_COUNT + 2 * n * (n - 1)
 
     def start_position(self, player: int) -> tuple[int, int]:
         """Deterministic starting coordinate for each player.
@@ -123,10 +145,13 @@ class GameConfig:
             "walls_per_player": self.walls_per_player,
             "max_plies": self.max_plies,
             "starting_player": self.starting_player,
+            "movement_ruleset_version": self.movement_ruleset_version,
+            "action_schema_version": self.action_schema_version,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GameConfig:
+        require_movement_v2(data, "game configuration")
         return cls(
             board_size=int(data["board_size"]),
             walls_per_player=int(data["walls_per_player"]),
@@ -170,12 +195,7 @@ class Action:
         text = text.strip().upper()
         if text.startswith("M:"):
             sym = text[2:]
-            mapping = {
-                "U": Direction.UP,
-                "D": Direction.DOWN,
-                "L": Direction.LEFT,
-                "R": Direction.RIGHT,
-            }
+            mapping = {direction.symbol: direction for direction in Direction}
             if sym not in mapping:
                 raise ValueError(f"Unknown move direction in notation: {text!r}")
             return cls.move(mapping[sym])

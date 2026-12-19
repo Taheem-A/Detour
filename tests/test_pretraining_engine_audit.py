@@ -1,71 +1,20 @@
 """Additional independent core rule and serialized-state audit regressions."""
-from collections import deque
 
 import pytest
 
 from detour.engine import Action, Direction, GameConfig, GameState, Outcome, ReplayRecord, TerminalReason
 
 
+from detour.solver.reference_solver import ReferencePosition, reference_advance, reference_distance, reference_rules, reference_movements
+
+
 def graph_oracle(state):
-    n = state.board_size
-    blocked = set()
-    walls = []
-    for r in range(n):
-        for c in range(n):
-            if r + 1 < n:
-                edge = frozenset(((r, c), (r + 1, c)))
-                if state.h_walls & (1 << (r * n + c)):
-                    blocked.add(edge)
-                else:
-                    walls.append((Action.wall_h(r, c), edge))
-            if c + 1 < n:
-                edge = frozenset(((r, c), (r, c + 1)))
-                if state.v_walls & (1 << (r * (n - 1) + c)):
-                    blocked.add(edge)
-                else:
-                    walls.append((Action.wall_v(r, c), edge))
-
-    def neighbors(cell, edges, opponent=None):
-        r, c = cell
-        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            nxt = r + dr, c + dc
-            if 0 <= nxt[0] < n and 0 <= nxt[1] < n and nxt != opponent and frozenset((cell, nxt)) not in edges:
-                yield nxt
-
-    def distance(p, edges, pawn=False):
-        start = state.positions[p]
-        q = deque([(start, 0)])
-        seen = {start}
-        while q:
-            cell, d = q.popleft()
-            if cell[0] == (0 if p == 0 else n - 1):
-                return d
-            for nxt in neighbors(cell, edges, state.positions[1-p] if pawn else None):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    q.append((nxt, d + 1))
-        return None
-
-    for p in (0, 1):
-        for pawn in (False, True):
-            assert state.shortest_path_length(p, respect_opponent=pawn) == distance(p, blocked, pawn)
-    p = state.current_player
-    r, c = state.positions[p]
-    moves = set(neighbors((r, c), blocked, state.positions[1-p]))
-    legal = {Action.move(d) for d in Direction if (r+d.delta[0], c+d.delta[1]) in moves}
-    if state.walls_remaining[p]:
-        for action, edge in walls:
-            if all(distance(i, blocked | {edge}) is not None for i in (0, 1)):
-                legal.add(action)
-    if state.positions[0][0] == 0:
-        return Outcome.WIN_P0, TerminalReason.GOAL_REACHED, set()
-    if state.positions[1][0] == n - 1:
-        return Outcome.WIN_P1, TerminalReason.GOAL_REACHED, set()
-    if state.ply >= state.config.max_plies:
-        return Outcome.DRAW, TerminalReason.MAX_PLIES_REACHED, set()
-    if not legal:
-        return Outcome.WIN_P1 if p == 0 else Outcome.WIN_P0, TerminalReason.NO_LEGAL_ACTIONS, set()
-    return Outcome.ONGOING, TerminalReason.NONE, legal
+    for player in (0, 1):
+        for tactical in (False, True):
+            assert state.shortest_path_length(player, respect_opponent=tactical) == reference_distance(state, player, tactical=tactical)
+        assert state.movement_destinations(player) == reference_movements(state, player)
+    outcome, reason, actions = reference_rules(state)
+    return outcome, reason, set(actions)
 
 
 @pytest.mark.parametrize('config', [GameConfig(2, 1, 5), GameConfig(3, 1, 4), GameConfig(3, 0, 7, 1)])
@@ -81,7 +30,14 @@ def test_reachable_states_against_independent_graph_rules(config):
         assert (state.outcome, state.terminal_reason, set(state.legal_actions())) == (outcome, reason, legal)
         assert GameState.from_json(state.to_json()) == state
         if not state.is_terminal:
-            pending.extend(state.apply_action(a) for a in legal)
+            _, _, oracle_actions = reference_rules(state)
+            for action in legal:
+                child = state.apply_action(action)
+                assert ReferencePosition.from_state(child) == reference_advance(
+                    ReferencePosition.from_state(state), action, oracle_actions[action]
+                )
+                pending.append(child)
+    print(f"Independent graph: {config}, {len(seen)} reachable states")
 
 
 def test_state_is_immutable_and_inconsistent_terminal_status_rejected():
@@ -112,3 +68,29 @@ def test_replay_rejects_forged_metadata():
     data['outcome'] = 'WIN_P0'
     with pytest.raises(ValueError, match='Replay outcome'):
         ReplayRecord.from_dict(data).reconstruct_states()
+
+def test_exhaustive_custom_two_by_two_walls_and_pawns():
+    from itertools import permutations, product
+    from detour.solver.reference_solver import ReferencePosition, reference_distance
+    from detour.engine import canonical_board_key
+    cfg = GameConfig(2, 1, 3)
+    cells = list(product(range(2), repeat=2))
+    count = 0
+    for p0, p1 in permutations(cells, 2):
+        if p0[0] == 0 and p1[0] == 1:
+            continue
+        for h, v, w0, w1, turn, ply in product(range(4), range(4), range(2), range(2), range(2), range(4)):
+            ref = ReferencePosition(cfg, (p0, p1), (w0, w1), h, v, turn, ply)
+            if any(reference_distance(ref, p) is None for p in (0, 1)):
+                with pytest.raises(ValueError, match="structural path"):
+                    GameState.custom(cfg, p0, p1, (w0, w1), h, v, turn, ply)
+                continue
+            state = GameState.custom(cfg, p0, p1, (w0, w1), h, v, turn, ply)
+            outcome, reason, actions = reference_rules(ref)
+            assert (state.outcome, state.terminal_reason) == (outcome, reason)
+            assert set(state.legal_actions()) == set(actions)
+            assert canonical_board_key(state)[0][:2] == (2, 2)
+            for action, landing in actions.items():
+                assert ReferencePosition.from_state(state.apply_action(action)) == reference_advance(ref, action, landing)
+            count += 1
+    print(f"Independently validated {count} structurally valid custom 2x2 states")

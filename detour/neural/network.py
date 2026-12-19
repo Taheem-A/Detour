@@ -10,7 +10,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from detour.engine import GameState
+from detour.engine import GameState, get_action_codec
+from detour.engine.types import MOVEMENT_RULESET_VERSION, ACTION_SCHEMA_VERSION, require_movement_v2
 from detour.neural.encoding import NUM_INPUT_CHANNELS, encode_legal_mask, encode_state, encode_states_batch
 
 
@@ -24,11 +25,15 @@ class NetworkConfig:
     channels: int = 64
     value_hidden: int = 64
     preset_name: str = "compact"
+    movement_ruleset_version: int = MOVEMENT_RULESET_VERSION
+    action_schema_version: int = ACTION_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        require_movement_v2(self.to_dict(), "network configuration")
 
     @property
     def action_space_size(self) -> int:
-        n = self.board_size
-        return 4 + 2 * n * (n - 1)
+        return get_action_codec(self.board_size).action_space_size
 
     @classmethod
     def from_preset(cls, preset: str, board_size: int = 7) -> NetworkConfig:
@@ -74,6 +79,7 @@ class NetworkConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NetworkConfig:
+        require_movement_v2(data, "network configuration")
         valid = {f.name for f in cls.__dataclass_fields__.values()}
         return cls(**{k: v for k, v in data.items() if k in valid})
 

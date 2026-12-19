@@ -27,9 +27,11 @@ def test_cli_solve_json_output(tmp_path: Path, capsys) -> None:
     )
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["outcome"] == "EXACT_WIN"
-    assert payload["distance_to_end_plies"] == 5
-    assert payload["optimal_action"] == "M:U"
+    # Independent movement-v2 graph minimax gives a forced loss in eight
+    # plies; H(0,1) is the unique longest-resistance witness.
+    assert payload["outcome"] == "EXACT_LOSS"
+    assert payload["distance_to_end_plies"] == 8
+    assert payload["optimal_action"] == "H:0,1"
     assert db_path.exists()
 
 

@@ -6,13 +6,17 @@ Detour is a locally executable abstract strategy game and experimental AI resear
 
 ---
 
-## Independent pre-training audit
+## Movement v2
+
+Detour supports ordinary orthogonal steps, straight jumps over an adjacent opponent and conditional diagonal movement when the straight jump is obstructed. Each movement resolves to a legal landing in one turn. The 7x7 action space contains 92 indices. See [MOVEMENT_V2.md](MOVEMENT_V2.md) for rules, version compatibility and validation. Historical no-jump artifacts require the original checkout.
+
+## Independent pre-training audit (historical no-jump)
 
 The baseline and audit branch are described in [AUDIT.md](AUDIT.md). See [DEFECTS.md](DEFECTS.md) for the confirmed defects and [VALIDATION.md](VALIDATION.md) for independent checks. Measured benchmark and CUDA training results are in [BENCHMARKS.md](BENCHMARKS.md), with a conditional sustained-training recommendation in [TRAINING_READINESS.md](TRAINING_READINESS.md).
 
 ## Key Capabilities
 
-- **Authoritative Headless Engine (`detour/engine`)**: Pure Python stdlib (zero pygame/torch/numpy dependencies), configurable $N \times N$ boards (odd & even, default $7 \times 7$), single-edge walls (default 8/player), 6-op bitboard BFS, exact shortest-path edge filtering (44,853 plies/s in the audit Settings profiler), 64-bit horizon-aware Zobrist hashing, exact $D_2$ symmetries, JSON serialization, and replays.
+- **Authoritative Headless Engine (`detour/engine`)**: Pure Python stdlib (zero pygame/torch/numpy dependencies), configurable $N \times N$ boards (odd & even, default $7 \times 7$), single-edge walls (default 8/player), 6-op bitboard BFS, exact structural shortest-path edge filtering and stationary-opponent tactical paths, 64-bit horizon-aware Zobrist hashing, exact $D_2$ symmetries, JSON serialization, and replays.
 - **Six Selectable AI Tiers (`detour/agents`)**:
   - **V0 — Random**: Seeded uniform legal baseline.
   - **V1 — Heuristic**: Interpretable graph-theoretic evaluator (shortest path, walls, redundancy, cut-edge bottlenecks, mobility, horizon reachability).

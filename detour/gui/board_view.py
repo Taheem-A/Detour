@@ -6,7 +6,7 @@ import math
 import time
 import pygame
 
-from detour.engine import Action, ActionType, Direction, GameState, Outcome
+from detour.engine import Action, ActionType, GameState
 from detour.gui.theme import PALETTE, FontManager, draw_rounded_panel, render_text_clipped
 
 
@@ -77,9 +77,9 @@ class BoardView:
         if action.kind is ActionType.MOVE:
             p = prev_state.current_player
             old_rc = prev_state.positions[p]
-            assert action.direction is not None
-            dr, dc = action.direction.delta
-            new_rc = (old_rc[0] + dr, old_rc[1] + dc)
+            new_rc = prev_state.resolve_movement(action)
+            if new_rc is None:
+                return
             self._pawn_anims[p] = (old_rc, new_rc, now, dur)
         else:
             self._last_wall_anim = (action.kind, action.row, action.col, now)
@@ -90,7 +90,7 @@ class BoardView:
     def hit_test(
         self, pos: tuple[int, int], state: GameState
     ) -> tuple[Action | None, tuple[int, int] | None]:
-        """Map screen coordinate to either an orthogonal pawn move, wall edge, or board cell."""
+        """Map screen coordinate to an actual legal landing, wall edge, or board cell."""
         n = state.board_size
         px, py = pos
         margin = self._gap
@@ -115,16 +115,9 @@ class BoardView:
         for r in range(n):
             for c in range(n):
                 if self.cell_rect(r, c).collidepoint(px, py):
-                    cur_r, cur_c = state.positions[state.current_player]
-                    dr, dc = r - cur_r, c - cur_c
-                    dir_map = {
-                        (-1, 0): Direction.UP,
-                        (1, 0): Direction.DOWN,
-                        (0, -1): Direction.LEFT,
-                        (0, 1): Direction.RIGHT,
-                    }
-                    if (dr, dc) in dir_map:
-                        return Action.move(dir_map[(dr, dc)]), (r, c)
+                    for action, landing in state.movement_destinations().items():
+                        if landing == (r, c):
+                            return action, (r, c)
                     return None, (r, c)
         return None, None
 
@@ -154,8 +147,10 @@ class BoardView:
         """Process left click; returns legal Action or triggers illegal feedback toast."""
         if not interactive or state.is_terminal:
             return None
-        act, _ = self.hit_test(pos, state)
+        act, cell = self.hit_test(pos, state)
         if act is None:
+            if cell is not None and cell != state.positions[state.current_player]:
+                self.show_toast("No legal step, jump or diagonal to that square.", duration_s=2.1)
             return None
         ok, reason = state.check_action_legality(act)
         if ok:
@@ -220,13 +215,8 @@ class BoardView:
         pygame.draw.rect(surface, PALETTE.p1, bot_strip, border_radius=2)
 
         # Draw grid squares
-        legal_move_targets: set[tuple[int, int]] = set()
-        if interactive and not state.is_terminal:
-            cur_r, cur_c = state.positions[state.current_player]
-            for mv in state.legal_pawn_moves():
-                assert mv.direction is not None
-                dr, dc = mv.direction.delta
-                legal_move_targets.add((cur_r + dr, cur_c + dc))
+        landings = state.movement_destinations() if interactive else {}
+        legal_move_targets = set(landings.values())
 
         for r in range(n):
             for c in range(n):
@@ -277,18 +267,28 @@ class BoardView:
             pulse = 0.5 + 0.5 * math.sin(now * 4.5)
             ring_col = PALETTE.p0 if state.current_player == 0 else PALETTE.p1
             radius = max(7, int(self._tile_size * (0.21 + 0.03 * pulse)))
+            cur_r, cur_c = state.positions[state.current_player]
             for r, c in legal_move_targets:
                 center = self.cell_rect(r, c).center
                 pygame.draw.circle(surface, ring_col, center, radius, width=2)
-                pygame.draw.circle(surface, ring_col, center, 4)
+                if abs(r - cur_r) == 2 or abs(c - cur_c) == 2:
+                    # Double ring distinguishes a straight jump destination.
+                    pygame.draw.circle(surface, ring_col, center, radius + 5, width=2)
+                    glyph = fonts.get(max(11, radius // 2), bold=True).render("J", True, ring_col)
+                    surface.blit(glyph, glyph.get_rect(center=center))
+                elif r != cur_r and c != cur_c:
+                    x, y = center
+                    d = max(4, radius // 4)
+                    pygame.draw.polygon(surface, ring_col, [(x, y-d), (x+d, y), (x, y+d), (x-d, y)], width=2)
+                else:
+                    pygame.draw.circle(surface, ring_col, center, 4)
 
         # Highlight recommended / exact optimal action if supplied (e.g. Analyze screen)
         if highlight_action is not None:
             if highlight_action.kind is ActionType.MOVE and highlight_action.direction is not None:
-                cr, cc = state.positions[state.current_player]
-                dr, dc = highlight_action.direction.delta
-                tr, tc = cr + dr, cc + dc
-                if 0 <= tr < n and 0 <= tc < n:
+                landing = state.resolve_movement(highlight_action)
+                if landing is not None:
+                    tr, tc = landing
                     pygame.draw.rect(
                         surface,
                         PALETTE.success,
@@ -447,7 +447,7 @@ def draw_player_banner(
     )
 
     # Shortest distance pill
-    dist_txt = f"Dist: {shortest_dist}" if shortest_dist is not None else "Dist: -"
+    dist_txt = f"Graph dist: {shortest_dist}" if shortest_dist is not None else "Graph dist: -"
     df = fonts.get(12, mono=True)
     surface.blit(df.render(dist_txt, True, PALETTE.text_muted), (rect.x + 34, rect.y + 27))
 

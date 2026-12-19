@@ -17,7 +17,7 @@ from functools import lru_cache
 
 from detour.engine.actions import get_action_codec
 from detour.engine.state import GameState
-from detour.engine.types import Action, ActionType, Direction
+from detour.engine.types import Action, ActionType, DIRECTION_BY_DELTA
 
 
 class Symmetry(IntEnum):
@@ -55,27 +55,12 @@ def transform_action(action: Action, n: int, sym: Symmetry) -> Action:
         return action
     if action.kind is ActionType.MOVE:
         assert action.direction is not None
-        d = action.direction
-        if sym is Symmetry.FLIP_H:
-            if d is Direction.LEFT:
-                return Action.move(Direction.RIGHT)
-            if d is Direction.RIGHT:
-                return Action.move(Direction.LEFT)
-            return action
-        if sym is Symmetry.FLIP_V_SWAP:
-            if d is Direction.UP:
-                return Action.move(Direction.DOWN)
-            if d is Direction.DOWN:
-                return Action.move(Direction.UP)
-            return action
-        # ROT180_SWAP
-        mapping = {
-            Direction.UP: Direction.DOWN,
-            Direction.DOWN: Direction.UP,
-            Direction.LEFT: Direction.RIGHT,
-            Direction.RIGHT: Direction.LEFT,
-        }
-        return Action.move(mapping[d])
+        dr, dc = action.direction.delta
+        if sym in (Symmetry.FLIP_H, Symmetry.ROT180_SWAP):
+            dc = -dc
+        if sym in (Symmetry.FLIP_V_SWAP, Symmetry.ROT180_SWAP):
+            dr = -dr
+        return Action.move(DIRECTION_BY_DELTA[(dr, dc)])
 
     if action.kind is ActionType.WALL_H:
         r, c = action.row, action.col
@@ -211,7 +196,7 @@ def canonical_board_key(
             key_base = (tp0_r, tp0_c, tp1_r, tp1_c, w0, w1, cp, th, tv)
         else:
             key_base = (tp1_r, tp1_c, tp0_r, tp0_c, w1, w0, 1 - cp, th, tv)
-        key = (n, state.config.walls_per_player, state.config.max_plies, state.config.starting_player) + key_base + ((rem_plies,) if include_horizon else ())
+        key = (state.config.movement_ruleset_version, state.config.action_schema_version, n, state.config.walls_per_player, state.config.max_plies, state.config.starting_player) + key_base + ((rem_plies,) if include_horizon else ())
         if best_key is None or key < best_key:
             best_key = key
             best_sym = sym

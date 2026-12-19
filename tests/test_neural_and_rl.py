@@ -111,7 +111,7 @@ class TestNetworkAndV4MCTS:
         probs, value = model.predict_single(s)
         mask = encode_legal_mask(s)
 
-        assert probs.shape == (88,)
+        assert probs.shape == (92,)
         assert -1.0 <= value <= 1.0
         assert probs.sum() == pytest.approx(1.0, abs=1e-5)
         # Strictly zero probability on illegal actions
@@ -120,7 +120,7 @@ class TestNetworkAndV4MCTS:
         # Batch forward pass
         s2 = s.apply_action(Action.move(Direction.UP))
         probs_b, vals_b = model.predict_batch([s, s2])
-        assert probs_b.shape == (2, 88)
+        assert probs_b.shape == (2, 92)
         assert vals_b.shape == (2,)
         assert np.all((vals_b >= -1.0) & (vals_b <= 1.0))
 

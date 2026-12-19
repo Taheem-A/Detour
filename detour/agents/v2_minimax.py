@@ -138,16 +138,15 @@ class MinimaxAgent(Agent):
             _, my_h_mask, my_v_mask = state._bitboard_shortest_path_edge_masks(me)
 
         killers = self._killers.get(ply, [])
+        landings = state.movement_destinations()
 
         def priority(idx: int) -> int:
             if idx == tt_best_idx:
                 return 1_000_000
-            if idx < 4:
+            if idx < h_offset:
                 # Pawn move
                 act = codec.decode(idx)
-                assert act.direction is not None
-                dr, dc = act.direction.delta
-                nr = my_r + dr
+                nr, _ = landings[act]
                 if nr == goal_row:
                     return 500_000
                 # Moving closer to goal row gets high priority

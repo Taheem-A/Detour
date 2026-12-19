@@ -188,3 +188,78 @@ def test_stale_trainer_cannot_overwrite_new_generation(tmp_path):
     with pytest.raises(RuntimeError, match='changed since initialization'):
         stale.run(cancel_token=token)
     assert inspect_checkpoint(initial.latest_checkpoint).replay_generation == generation
+
+def test_legacy_checkpoint_and_buffer_are_rejected(tmp_path):
+    from detour.neural.network import DetourResNet, NetworkConfig
+    from detour.neural.checkpoint import CheckpointMetadata, save_checkpoint
+    config = GameConfig(3, 0, 5)
+    model = DetourResNet(NetworkConfig.from_preset("tiny", 3))
+    path = save_checkpoint(tmp_path / "v2.pt", model, CheckpointMetadata(model.config, config))
+    payload = torch.load(path, weights_only=True)
+    payload["format_version"] = 2
+    torch.save(payload, tmp_path / "legacy.pt")
+    with pytest.raises(ValueError, match="Incompatible checkpoint"):
+        load_checkpoint(tmp_path / "legacy.pt", device="cpu")
+    with pytest.raises(ValueError, match="Incompatible checkpoint"):
+        inspect_checkpoint(tmp_path / "legacy.pt")
+    np.savez(tmp_path / "legacy.npz", board_size=3)
+    with pytest.raises(ValueError, match="Incompatible replay buffer"):
+        ReplayBuffer.load(tmp_path / "legacy.npz")
+
+
+def test_jump_appears_in_actual_selfplay_policy_and_training_sample(monkeypatch):
+    from detour.engine import Action, Direction
+    from detour.neural.network import DetourResNet, NetworkConfig
+    from detour.neural.self_play import generate_self_play_games_batched
+    config = GameConfig(3, 0, 4)
+    initial = GameState.initial(config)
+    face_to_face = initial.apply_action(Action.move(Direction.UP))
+    jump = Action.move(Direction.DOWN)
+    assert face_to_face.resolve_movement(jump) == (2, 1)
+    assert face_to_face.apply_action(jump).winner == 1
+    model = DetourResNet(NetworkConfig.from_preset("tiny", 3)).eval()
+
+    def predict(states, device=None):
+        policies = np.zeros((len(states), config.action_space_size), dtype=np.float32)
+        for i, state in enumerate(states):
+            forward = int(Direction.UP if state.current_player == 0 else Direction.DOWN)
+            legal = state.legal_action_indices()
+            if legal:
+                policies[i, forward if forward in legal else legal[0]] = 1
+        return policies, np.zeros(len(states), dtype=np.float32)
+
+    monkeypatch.setattr(model, "predict_batch", predict)
+    samples, stats = generate_self_play_games_batched(
+        model, config, num_games=1, mcts_simulations=1, dirichlet_epsilon=0,
+    )
+    assert stats.p1_wins == 1 and len(samples) == 2
+    planes, policy, mask, value = samples[1]
+    np.testing.assert_array_equal(planes, encode_state(face_to_face))
+    np.testing.assert_array_equal(mask, encode_legal_mask(face_to_face))
+    assert policy[face_to_face.codec.encode(jump)] == 1 and value == 1
+    buffer = ReplayBuffer(10, 3)
+    buffer.extend(samples)
+    assert len(buffer) == 2
+    _, policies, masks, values = buffer.sample_batch(2, augment_symmetry=False)
+    assert np.all(policies[~masks] == 0)
+    assert set(values) == {-1, 1}
+    assert any(row[int(Direction.DOWN)] == 1 for row in policies)
+
+def test_neural_jump_and_diagonal_policy_permutations():
+    from detour.engine import Action, Direction, ALL_SYMMETRIES, transform_action, transform_state
+    from detour.agents import NeuralMCTSAgent, SearchBudget
+    from detour.neural.encoding import transform_policy_vector
+    for state, action in (
+        (GameState.custom(GameConfig(3, 0, 1), (2, 1), (1, 1), (0, 0)), Action.move(Direction.UP)),
+        (GameState.custom(GameConfig(3, 0, 1), (1, 1), (0, 1), (0, 0), v_walls=1 << 1), Action.move(Direction.UP_LEFT)),
+    ):
+        agent = NeuralMCTSAgent(board_size=3, device="cpu", seed=1)
+        decision, policy = agent.search_with_policy(state, budget=SearchBudget(max_simulations=4))
+        assert decision.action == action
+        jump_mass = policy[state.codec.encode(action)]
+        assert jump_mass > 0
+        for sym in ALL_SYMMETRIES:
+            variant = transform_state(state, sym)
+            transformed = transform_policy_vector(policy, 3, sym)
+            assert transformed[variant.codec.encode(transform_action(action, 3, sym))] == jump_mass
+            assert np.all(transformed[~encode_legal_mask(variant)] == 0)

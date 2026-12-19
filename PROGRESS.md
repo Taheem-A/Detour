@@ -1,9 +1,9 @@
 # Detour — Persistent Engineering Progress Log
 
 ## Current Milestone
-**Independent pre-training validation — audit branch**
+**Movement v2 — feature/movement-v2 (J0–J7)**
 
-See [AUDIT.md](AUDIT.md), [DEFECTS.md](DEFECTS.md), [VALIDATION.md](VALIDATION.md), [BENCHMARKS.md](BENCHMARKS.md) and [TRAINING_READINESS.md](TRAINING_READINESS.md).
+See [MOVEMENT_V2.md](MOVEMENT_V2.md), [VALIDATION.md](VALIDATION.md), [BENCHMARKS.md](BENCHMARKS.md) and [TRAINING_READINESS.md](TRAINING_READINESS.md) for current rules, evidence and launch guidance. The prior no-jump audit is retained below and in [AUDIT.md](AUDIT.md) and [DEFECTS.md](DEFECTS.md).
 
 The M0–M7 record below is the original implementation history at baseline `b066d6d`. The independent audit reproduced two solver defects, a V2 proof defect, and additional training, engine, benchmark and GUI defects; the prior release-ready assessment is superseded by the conditional readiness decision. Baseline: 87 passed in 28.99 s; audit branch: 132 passed in 39.27 s. No extended or overnight training was initiated.
 
@@ -117,3 +117,51 @@ The original implementation recommended the following research workflows. For cu
 - All supplied defects reproduced before changes, with permanent regressions. Additional confirmed findings in `DEFECTS.md`.
 - CUDA bounded 7x7 validation complete (two iterations with stop/resume, plus final-code 48-simulation pilot); algorithmic 60-game and checkpoint comparisons exported.
 - Initial 20-generation soak and any overnight run require an explicit launch decision. Native GUI, full replay occupancy, FP16-only hardware and power-loss behavior remain unverified.
+
+## Movement v2 — J0
+
+- Baseline verified at `e5b6910cb26f3ea5d84901ccf830a8965b24a7c9` on a clean checkout. Historical pilot is present in the original repository and isolated from the feature checkout.
+- Specification and compatibility decisions recorded in [MOVEMENT_V2.md](MOVEMENT_V2.md).
+
+## Movement v2 — J1
+
+- Implemented eight movement indices, shared landing resolution, terminal handling, tactical BFS and versioned identity, Zobrist salt, symmetry keys and replay configuration.
+- Engine/symmetry/targeted movement tests: **42 passed in 1.13 s**. The former three-sided trap and no-jump boundary tests explicitly verify the newly legal diagonal escape; the 2×2 immobilization regression remains.
+
+## Movement v2 — J2
+
+- V1 keeps structural wall/bottleneck features and uses stationary-opponent tactical BFS, actual mobility and one-turn threats. Horizon estimates now allow two structural edges per movement. V2 orders movement using resolved landings; V3 matches the tactical route's first landing to a legal action. TT config identity includes both versions.
+- Algorithmic agent regressions, including winning jumps/fallbacks and guided rollouts: **17 passed in 4.20 s**.
+
+## Movement v2 — J3
+
+- Exact solver move ordering uses landing rows. The no-wall horizon draw proof uses the conservative ceil(row distance / 2) lower bound on movement turns; no-action impossibility still follows from degree ≥ 2 with no walls. All other proof, horizon, resource and perspective semantics remain covered.
+- Independent explicit-edge graph rules and independent position transitions drive brute-force WDL and witness/DTW verification. Exhaustive reachable domains: 2×2, 1 wall, 5 plies (76); 3×3, 0 walls, 7 plies (106); 3×3, 1 wall, 4 plies (1,359); graph equivalents include alternate starting player. Fresh/reused, symmetry/non-symmetry, WDL and DTW/all-optimal checks passed; persistent and V2 proof checks also passed across the first two domains and custom tactical states.
+- Solver/graph suites: 39 passed in 6.30 s. Expanded solver audit: 27 passed in 8.72 s. Historical `solved_positions` and `solved_positions_v2` tables remain intact; v2 movement proofs use `solved_positions_movement_v2`. The former no-jump forced-loss fixture is an immediate jump win; a new forced-loss fixture preserves DTW/WDL database regression coverage.
+- These finite checks establish agreement in the tested domains only.
+
+## Movement v2 — J4
+
+- Neural output and replay dimensions now derive from the codec. Network and training configurations carry explicit movement/action versions; checkpoint format 3 and replay-buffer metadata reject older artifacts before accepting their indices or weights. Existing generation-matched snapshots and optimizer resumption retained.
+- Neural/RL/V5 suites: **27 passed in 31.60 s**, including scripted self-play with a winning straight jump recorded in policy and value targets, strict illegal mass, replay samples and legacy rejection.
+
+## Movement v2 — J5
+
+- Desktop uses resolved landings for click mapping, highlight geometry, jump animation, analysis and contextual history. Straight jumps have a double ring and J glyph; fallback diagonals have a diamond. Structural overlay and HUD distance are explicitly labeled. Saved replays reopen in a version-checked read-only viewer; each movement record stores its landing and reconstruction verifies it.
+- Native Windows SDL render and event-driven jump, saved-replay and Analyze diagonal interaction passed; screenshots retained in `audit_results/`. Existing headless GUI, CLI, engine and benchmark integration suites: **53 passed in 29.29 s**. Former no-jump 3x3 opening proof expectations were updated after independent enumeration (no walls: loss in 4 plies; 1 wall/player, horizon 8: loss in 8 with H:0,1 as longest-resistance witness).
+- JSON and CSV benchmark exports carry the v2 game configuration; legacy reports are rejected for current GUI loading. Rule, architecture, AI, math, solver, training and troubleshooting docs updated.
+
+## Movement v2 — J6
+
+- Full automated regression suite: **152 passed in 44.70 s**, 0 failed, 0 skipped (132 baseline cases retained, 20 added). Independent custom 2x2 domain added: 2,368 structurally valid custom states. Neural symmetry and jump-target tests expanded; unversioned benchmarks rejected.
+- Actual Windows CUDA BF16 smoke: 7x7, 8 walls, compact, 48 simulations, 8 games/iteration, 2 generations with reload/resume. 16 games, 1,149 samples, 60 updates and 39/39 parameter tensors changed per generation. Verified 1,133 intermediate trajectory transitions, 16 terminal-policy support cases, 25 positive jump and 11 positive diagonal targets, legal masks and values, zero illegal policy mass and trained-checkpoint gameplay. Peak Torch reserved 112 MiB, peak process RSS 2,413.09 MiB. Raw evidence in `audit_results/movement_v2_cuda.json`.
+- 30-game all-tier movement-v2 tournament completed (1,025 plies, 26 decisive and 4 draws). Actual measured decisions, work counts, throughput and end-of-run hardware sample exported. Historical pilot checkpoint/buffer rejected by v2 with clear errors.
+- Existing historical evidence remains separated by ruleset. No overnight training initiated.
+
+
+## Movement v2 — J7
+
+- Reviewed the full feature and evidence against baseline e5b6910. Training recommendation updated from 1,200 to an initial 500-generation fresh movement-v2 run (4,000 self-play games), with estimated 3.9–7.1 h at measured iteration rates plus checkpoint overhead. Exact Windows PowerShell command and limitations recorded in TRAINING_READINESS.md.
+- The complete feature is prepared as separate milestone commits for a pull request against main. The new model/replay runtime artifacts are kept local; only the reproducible evidence and source are tracked. The no-jump baseline remains available through main/baseline history.
+
+- Pull request [#2](https://github.com/Taheem-A/Detour/pull/2) is open against the unchanged e5b6910 main baseline and was verified mergeable. Installed feature/movement-v2 in the original local checkout and verified all 45 historical pilot files unchanged by SHA-256. Copied the fresh smoke run into its own checkpoint directory, verified every new file byte-for-byte, then loaded the generation-2 checkpoint and matching 1,149-sample replay on CUDA from the original checkout with the 92-action policy output.

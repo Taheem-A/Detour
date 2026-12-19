@@ -109,7 +109,7 @@ def draw_analysis_panel(
     lbl_f = fonts.get(11)
     metrics = [
         ("Agent", decision.agent_id),
-        ("Chosen", decision.action.to_notation()),
+        ("Chosen", state.describe_action(decision.action, include_landing=True)),
         ("Time", f"{decision.decision_time_s * 1000.0:.1f} ms"),
         ("Depth", str(decision.search_depth) if decision.search_depth is not None else "-"),
         ("Nodes", f"{decision.nodes_explored:,}"),
@@ -134,7 +134,7 @@ def draw_analysis_panel(
     if decision.principal_variation:
         surface.blit(lbl_f.render("Principal Variation", True, PALETTE.text_dim), (x, y))
         y += 15
-        pv_str = " > ".join(a.to_notation() for a in decision.principal_variation[:8])
+        pv_str = state.describe_variation(decision.principal_variation[:8])
         render_text_clipped(surface, mono, pv_str, PALETTE.p0_light, (x, y), w)
         y += 22
 
@@ -150,7 +150,7 @@ def draw_analysis_panel(
     for cand in decision.candidates[:8]:
         if y + 24 > rect.bottom - 34:
             break
-        act_str = cand.action.to_notation()
+        act_str = state.describe_action(cand.action)
         is_best = cand.action == decision.action
         act_col = PALETTE.p0_light if is_best else PALETTE.text
         surface.blit(mono.render(act_str, True, act_col), (x, y))

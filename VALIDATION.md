@@ -1,5 +1,34 @@
 # Independent validation record
 
+## Movement v2 independent validation (baseline e5b6910)
+
+The graph oracle builds explicit undirected adjacency sets from the wall slots, computes ordinary neighbours and straight or conditional diagonal landings independently, and removes candidate edges to check structural connectivity. The reference minimax traverses its own immutable position records and independent successors, without production movement generation, terminal detection, symmetry canonicalization, alpha-beta pruning or heuristic values. The optimized solver is compared against this oracle for WDL, optimal action sets and fastest-win/slowest-loss distance.
+
+| Configuration | Reachable states including terminals | Checks |
+| --- | ---: | --- |
+| 2x2, 1 wall/player, maximum 5 plies | 76 | Graph legality and landings, successors, terminal status, fresh/reused exact WDL/DTW, symmetry on/off, persistent DB and V2 proof labels |
+| 3x3, no walls, maximum 7 plies | 106 | Same solver checks, plus graph traversal with alternate starting player |
+| 3x3, 1 wall/player, maximum 4 plies | 1,359 | Graph rules, fresh/reused WDL and DTW with and without symmetry, all optimal actions and memo witnesses |
+| 2x2, all 16 wall layouts, distinct valid pawn arrangements, inventories 0/1, both movers and plies 0–3 | 2,368 structurally valid custom states | Structural validation, legal action sets, transitions, terminal status; invalid structural arrangements rejected |
+
+Totals of the first three solver domains: 1,541 reachable states. Additional custom tactical states include immediate wins and rotated/reflected movement equivalents, board-boundary and wall-behind diagonal fallback, and symmetry-transformed exact results. Persistent witnesses and V2 mathematical labels were checked in the first two exhaustive domains and selected tactical states. The independent oracle also confirmed the changed initial 3x3 opening values at horizon 8: zero walls is a loss in 4 plies, and one wall/player is a loss in 8 with H(0,1) as the unique longest-resistance move.
+
+The no-wall horizon-draw optimization is sound using ceil(row distance / 2) because each action advances at most two rows, and no player can be immobilized on an open grid with degree at least two. Structural wall legality is unchanged. Tests include a 2x2 no-action corridor and the former 3x3 trap that now permits a winning diagonal. Scope is limited to these finite configurations and documented proof assumptions.
+
+### Complete automated suite
+
+**152 passed in 44.70 s**, no failures or skips. All 132 baseline test cases were retained (with explicitly revised expectations for superseded movement fixtures), and 20 cases were added. Raw output: `audit_results/movement_v2_pytest.txt`.
+
+### Native desktop and neural validation
+
+- Native Windows SDL (`windows` driver, pygame-ce 2.5.8) rendered the existing desktop, processed an ordinary move followed by a two-square winning jump, saved/reopened the replay, and processed a winning conditional diagonal in Analyze. Event-driven interactions and visual screenshots are retained in `audit_results/movement_v2_desktop_*.png`. Headless SDL regressions also exercise the GUI modes, worker cancellation, analysis, benchmarks and training.
+- Actual CUDA BF16 on Windows 11, Intel Core Ultra 9 275HX (24 threads), NVIDIA RTX 5070 Ti Laptop GPU, 31.43 GiB RAM. Two generations, separate checkpoint reload and resume, independent sample/trajectory checks and trained checkpoint gameplay succeeded. See [BENCHMARKS.md](BENCHMARKS.md).
+- The actual historical 20-generation no-jump pilot's `latest.pt` and `replay_buffer.npz` were opened only for compatibility inspection and both raised actionable incompatibility errors. All 45 files had identical SHA-256 hashes before and after installing the movement branch in the original local checkout. The new smoke directory was copied byte-for-byte into that checkout and loaded successfully on CUDA with its generation-matched 1,149-sample replay and 92-action policy. Old proof tables remain physically present and quarantined.
+
+---
+
+## Previous no-jump audit (historical)
+
 ## Repository and environment
 
 - Remote `main` and HEAD were exactly `b066d6d527b45b503775d92c2382586e80927a33` at start. Original checkout `C:\Projects\Detour` was clean and already contained checkpoints, data, and `solved_db/solved_positions.sqlite`.

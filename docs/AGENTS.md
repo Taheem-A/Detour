@@ -23,14 +23,14 @@ All six agents implement the unified `Agent` interface (`detour/agents/base.py`)
 - **Strategy:** 1-ply lookahead evaluating every legal successor with `HeuristicEvaluator.evaluate_raw`.
 - **Interpretable Graph-Theoretic Features:**
   1. **Structural Shortest-Path Differential (`2.60`)**: `opp_dist - my_dist` via bitboard BFS.
-  2. **Pawn-Aware Distance Penalty (`0.45`)**: detects immediate head-on opponent pawn obstruction.
+  2. **Pawn-Aware Distance Penalty (`0.45`)**: uses stationary-opponent movement-v2 tactical BFS, which can shorten paths via jumps or lengthen them through blockades.
   3. **Turn Tempo (`±0.55`)**: values initiative in equal-length races.
   4. **Wall Inventory Differential (`0.70`)**: scaled by remaining race length.
   5. **Path Redundancy (`0.35`)**: inverse mean detour incurred when blocking edges on a player's shortest path.
   6. **Bottleneck Vulnerability (`0.45`)**: counts bridges and deep-detour (`>= +2` step) cut edges on each player's shortest path, weighted by whether the adversary still possesses walls.
-  7. **Immediate Mobility (`0.25`)**: counts legal pawn moves (penalizes immobilization risks).
-  8. **Immediate 1-Ply Tactical Threats (`2.20`)**: strongly rewards 1-step unblocked finishes.
-  9. **Remaining-Horizon Reachability (`4.00`)**: penalizes players who cannot reach their goal within `remaining_plies`; pulls scores toward `0.0` in double-unreachable draw zones.
+  7. **Immediate Mobility (`0.25`)**: counts legal resolved landings (penalizes immobilization risks).
+  8. **Immediate 1-Ply Tactical Threats (`2.20`)**: strongly rewards one-turn finishes via steps, jumps or diagonals.
+  9. **Remaining-Horizon Reachability (`4.00`)**: uses ceil(structural distance / 2) as an optimistic turn bound against `remaining_plies`; pulls scores toward `0.0` in double-unreachable draw zones.
 - **Limitations:**
   - Static 1-ply lookahead cannot foresee multi-wall trapping sequences, tempo sacrifices, or deep zugzwang.
   - Only marks `PROVEN_WIN` if a 1-ply move terminates in immediate victory; all other evaluations remain `HEURISTIC_ESTIMATED`.
@@ -42,7 +42,7 @@ All six agents implement the unified `Agent` interface (`detour/agents/base.py`)
 - **Strategy:** Negamax with alpha-beta pruning, iterative deepening, collision-free horizon-aware transposition table (`EXACT`, `LOWER`, `UPPER` bounds with ply-normalized mate scores), and tactical move ordering.
 - **Move Ordering Hierarchy (never prunes legal moves):**
   1. Transposition-table best move (hash/PV move)
-  2. Pawn moves prioritizing goal arrival and forward progress
+  2. Pawn moves prioritizing goal arrival and resolved landing progress
   3. Walls lying directly on the opponent's shortest path (`O(1)` bitboard mask check)
   4. Killer wall moves at current search ply
   5. Walls adjacent to the opponent's pawn
@@ -56,7 +56,7 @@ All six agents implement the unified `Agent` interface (`detour/agents/base.py`)
 
 - **Strategy:** Conventional UCT tree search ($Q(s,a) + c \sqrt{\ln N(s) / N(s,a)}$) with reproducible RNG and exact alternating-player value backpropagation.
 - **Configurable Rollout Policies:**
-  - `shortest_path` *(default)*: epsilon-greedy shortest-path racing with occasional tactical wall placement along the opponent's shortest path.
+  - `shortest_path` *(default)*: epsilon-greedy stationary-opponent tactical shortest-path racing with occasional tactical wall placement along the opponent's shortest path.
   - `random`: uniform random playouts.
   - `heuristic`: short guided rollouts evaluated with `HeuristicEvaluator.evaluate_fast`.
 - **Epistemic Status:** `PROVEN_WIN` for immediate 1-ply wins; otherwise `SEARCH_SUPPORTED`.
